@@ -17,7 +17,7 @@ public final class Groups {
   Person best=null,runnerUp=null;double top=-1,second=-1;
   for(Person p:people){if(p.photos.contains(photo)||p.removedPhotos.contains(photo))continue;double s=p.score(e);if(s>top){second=top;runnerUp=best;top=s;best=p;}else if(s>second){second=s;runnerUp=p;}}
   boolean consistentTie=false;if(best!=null&&runnerUp!=null&&top>=0.70&&top-second<0.055){consistentTie=true;for(Person p:people){if(p==best||p.photos.contains(photo)||p.removedPhotos.contains(photo)||p.score(e)<top-0.055)continue;if(!automaticCompatible(best,p)){consistentTie=false;break;}}}
-  if(best==null||top<threshold||(top-second<0.055&&!consistentTie)){int n=people.size()+1;String name;boolean exists;do{name="Person "+n++;exists=false;for(Person p:people)if(p.name.equals(name)){exists=true;break;}}while(exists);best=new Person(name,e.clone());best.thumbnail=thumb;people.add(best);}
+  if(best==null||top<threshold||(top-second<0.055&&!consistentTie)){int n=people.size()+1;String name;Set<String> names=new HashSet<>();for(Person p:people)names.add(p.name);do{name="Person "+n++;}while(names.contains(name));best=new Person(name,e.clone());best.thumbnail=thumb;people.add(best);}
   else if(top>=0.60&&cosine(e,best.embedding)>=0.40)best.remember(e);
   best.photos.add(photo);return best;
  }
@@ -67,10 +67,10 @@ public final class Groups {
     double min=1;boolean high=c.high,ok=true;
     for(Person member:c.members){
      if(!suggestible(p,member)){ok=false;break;}
-     double anchor=cosine(p.embedding,member.embedding);
+     if(strongOnly&&!automaticCompatible(p,member)){ok=false;break;}
      double score=similarity(p,member);
      if(score<0.60){ok=false;break;}
-     high=high&&automaticCompatible(p,member);
+     high=high&&(strongOnly||automaticCompatible(p,member));
      min=Math.min(min,score);
      if(strongOnly&&!high){ok=false;break;}
     }
