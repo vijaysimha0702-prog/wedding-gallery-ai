@@ -17,7 +17,7 @@ final class OriginalDownloads {
   String n=null;
   try(Cursor c=resolver.query(source,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())n=c.getString(0);}catch(Exception ignored){}
   if(n==null||n.trim().isEmpty()){String ext=android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);n="Wedding-"+java.util.UUID.randomUUID()+(ext==null?".img":"."+ext);}
-  n=n.replaceAll("[\\\\/:*?\u0022<>|\\p{Cntrl}]","_").trim();
+  n=n.replaceAll("[\\\\/:*?<>|\\p{Cntrl}]","_").replace((char)34,'_').trim();
   if(n.isEmpty()||n.equals(".")||n.equals(".."))n="Wedding-"+java.util.UUID.randomUUID()+".img";
   return n;
  }
