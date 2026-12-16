@@ -14,15 +14,40 @@ public final class Groups {
  public double threshold=0.43;
  public Person add(float[] e,String photo,String thumb){
   if(cosine(e,e)<0.99)throw new IllegalArgumentException("Invalid face embedding");
-  Person best=null;double top=-1,second=-1;
-  for(Person p:people){if(p.photos.contains(photo))continue;double s=p.score(e);if(s>top){second=top;top=s;best=p;}else if(s>second)second=s;}
-  if(best==null||top<threshold||top-second<0.055){int n=people.size()+1;String name;boolean exists;do{name="Person "+n++;exists=false;for(Person p:people)if(p.name.equals(name)){exists=true;break;}}while(exists);best=new Person(name,e.clone());best.thumbnail=thumb;people.add(best);}
+  Person best=null,runnerUp=null;double top=-1,second=-1;
+  for(Person p:people){if(p.photos.contains(photo)||p.removedPhotos.contains(photo))continue;double s=p.score(e);if(s>top){second=top;runnerUp=best;top=s;best=p;}else if(s>second){second=s;runnerUp=p;}}
+  boolean consistentTie=false;if(best!=null&&runnerUp!=null&&top>=0.70&&top-second<0.055){consistentTie=true;for(Person p:people){if(p==best||p.photos.contains(photo)||p.removedPhotos.contains(photo)||p.score(e)<top-0.055)continue;if(!automaticCompatible(best,p)){consistentTie=false;break;}}}
+  if(best==null||top<threshold||(top-second<0.055&&!consistentTie)){int n=people.size()+1;String name;boolean exists;do{name="Person "+n++;exists=false;for(Person p:people)if(p.name.equals(name)){exists=true;break;}}while(exists);best=new Person(name,e.clone());best.thumbnail=thumb;people.add(best);}
   else if(top>=0.60&&cosine(e,best.embedding)>=0.40)best.remember(e);
   best.photos.add(photo);return best;
  }
  public static boolean named(Person p){return !p.name.matches("Person [0-9]+");}
  public static double similarity(Person a,Person b){double best=a.score(b.embedding);for(float[] e:b.samples)best=Math.max(best,a.score(e));return Math.max(best,b.score(a.embedding));}
  public static boolean suggestible(Person a,Person b){return a!=b&&!(named(a)&&named(b)&&!a.name.equalsIgnoreCase(b.name))&&Collections.disjoint(a.photos,b.photos)&&Collections.disjoint(a.removedPhotos,b.photos)&&Collections.disjoint(b.removedPhotos,a.photos);}
+ // Strong matches use mutually compatible collections, a strong anchor match and corroborating sample evidence.
+ public static boolean automaticCompatible(Person a,Person b){
+  if(!suggestible(a,b)||(named(a)&&named(b)))return false;
+  double anchor=cosine(a.embedding,b.embedding);
+  if(anchor>=0.85)return true;
+  if(anchor<0.72)return false;
+  // Require independent sample support in addition to the anchors when available.
+  double aSupport=-1,bSupport=-1;
+  for(float[] e:a.samples)bSupport=Math.max(bSupport,b.score(e));
+  for(float[] e:b.samples)aSupport=Math.max(aSupport,a.score(e));
+  return aSupport>=0.80&&bSupport>=0.80;
+ }
+ public static int consolidateAutomatically(Groups target){
+  List<Candidate> clusters=candidates(new ArrayList<>(target.people),true);
+  int removed=0;
+  for(Candidate c:clusters){
+   Person keep=c.target();
+   Set<String> excluded=new HashSet<>();
+   for(Person p:c.members)excluded.addAll(p.removedPhotos);
+   for(Person p:c.members)if(p!=keep){if(keep.thumbnail==null)keep.thumbnail=p.thumbnail;target.merge(keep,p);removed++;}
+   keep.removedPhotos.addAll(excluded);keep.photos.removeAll(excluded);
+  }
+  return removed;
+ }
  public static final class Candidate {
   public final ArrayList<Person> members=new ArrayList<>();
   public double minimum=1;
@@ -45,7 +70,7 @@ public final class Groups {
      double anchor=cosine(p.embedding,member.embedding);
      double score=similarity(p,member);
      if(score<0.60){ok=false;break;}
-     high=high&&score>=0.88&&anchor>=0.85;
+     high=high&&automaticCompatible(p,member);
      min=Math.min(min,score);
      if(strongOnly&&!high){ok=false;break;}
     }
