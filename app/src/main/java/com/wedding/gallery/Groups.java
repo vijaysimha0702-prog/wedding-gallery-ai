@@ -14,8 +14,6 @@ public final class Groups {
  public double threshold=0.43;
  public Person add(float[] e,String photo,String thumb){
   if(cosine(e,e)<0.99)throw new IllegalArgumentException("Invalid face embedding");
-  // Reject only virtually identical repeat detections within the same photo.
-  Person duplicate=null;int repeatMatches=0;for(Person p:people){if(p.photos.contains(photo)&&cosine(e,p.embedding)>=0.995){duplicate=p;repeatMatches++;}}if(repeatMatches==1)return duplicate;
   Person best=null;double top=-1,second=-1;
   for(Person p:people){if(p.photos.contains(photo))continue;double s=p.score(e);if(s>top){second=top;top=s;best=p;}else if(s>second)second=s;}
   if(best==null||top<threshold||top-second<0.055){int n=people.size()+1;String name;boolean exists;do{name="Person "+n++;exists=false;for(Person p:people)if(p.name.equals(name)){exists=true;break;}}while(exists);best=new Person(name,e.clone());best.thumbnail=thumb;people.add(best);}
