@@ -42,11 +42,13 @@ jobs:
         env:
           KEYSTORE_B64: ${{ secrets.WEDDING_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.WEDDING_KEYSTORE_PASSWORD }}
+          EXPECTED_CERT: ${{ secrets.WEDDING_CERT_SHA256 }}
         run: |
           if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
             echo "::warning::Permanent signing key is not configured. This build is for testing only and may not install as an update."
             echo "STABLE_SIGNING=false" >> "$GITHUB_ENV"
           else
+            test -n "$EXPECTED_CERT" || { echo "::error::Configure WEDDING_CERT_SHA256 to pin the permanent certificate."; exit 1; }
             umask 077
             printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/wedding-signing.p12"
             echo "WEDDING_KEYSTORE_PATH=$RUNNER_TEMP/wedding-signing.p12" >> "$GITHUB_ENV"
@@ -57,17 +59,24 @@ jobs:
           WEDDING_KEYSTORE_PASSWORD: ${{ secrets.WEDDING_KEYSTORE_PASSWORD }}
         run: gradle --no-daemon testDebugUnitTest assembleDebug
       - name: Verify APK signature
+        env:
+          EXPECTED_CERT: ${{ secrets.WEDDING_CERT_SHA256 }}
         run: |
+          set -o pipefail
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk | tee signing-report.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree app/build/outputs/apk/debug/app-debug.apk AndroidManifest.xml > version-report.txt
           if [ "$STABLE_SIGNING" = "true" ]; then
-            cp app/build/outputs/apk/debug/app-debug.apk "WeddingGalleryAI-v0.3.$GITHUB_RUN_NUMBER.apk"
+            ACTUAL_CERT=$(sed -n "s/^Signer #1 certificate SHA-256 digest: //p" signing-report.txt | head -n 1)
+            test -n "$ACTUAL_CERT" && test "$(echo "$ACTUAL_CERT" | tr A-F a-f)" = "$(echo "$EXPECTED_CERT" | tr -d ":" | tr A-F a-f)" || { echo "::error::Signing certificate does not match the pinned certificate."; exit 1; }
+            grep -q "com.wedding.gallery.v2" version-report.txt
+            cp app/build/outputs/apk/debug/app-debug.apk "WeddingGalleryAI-v2.0.$GITHUB_RUN_NUMBER.apk"
           else
-            cp app/build/outputs/apk/debug/app-debug.apk "WeddingGalleryAI-v0.3.$GITHUB_RUN_NUMBER-TEST-ONLY.apk"
+            grep -q "com.wedding.gallery.v2.test" version-report.txt
+            cp app/build/outputs/apk/debug/app-debug.apk "WeddingGalleryAI-v2.0.$GITHUB_RUN_NUMBER-TEST-ONLY.apk"
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: WeddingGalleryAI-v0.3.${{ github.run_number }}
+          name: WeddingGalleryAI-v2.0.${{ github.run_number }}
           path: |
             WeddingGalleryAI-*.apk
             signing-report.txt
@@ -77,7 +86,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v0.3.$GITHUB_RUN_NUMBER"
+          TAG="v2.0.$GITHUB_RUN_NUMBER"
           APK="WeddingGalleryAI-$TAG.apk"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" signing-report.txt version-report.txt --clobber
