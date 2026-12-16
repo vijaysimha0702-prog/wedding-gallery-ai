@@ -41,6 +41,10 @@ jobs:
           curl -fL https://raw.githubusercontent.com/opencv/opencv_zoo/main/models/face_recognition_sface/LICENSE -o app/src/main/assets/SFace-LICENSE.txt
           test "$(wc -c < app/src/main/assets/yunet.onnx)" -gt 100000
           test "$(wc -c < app/src/main/assets/sface.onnx)" -gt 10000000
+      - name: Fetch pinned event image embedding model
+        run: |
+          curl -fL --retry 3 https://storage.googleapis.com/mediapipe-models/image_embedder/mobilenet_v3_small/float32/1/mobilenet_v3_small.tflite -o app/src/main/assets/event-embedder-v1.tflite
+          echo "bbbb4c51a55a53905af1daec995ca1aae355046f8839bb8c9f5ce9271394bc40  app/src/main/assets/event-embedder-v1.tflite" | sha256sum -c -
       - name: Configure stable signing
         env:
           KEYSTORE_B64: ${{ secrets.WEDDING_KEYSTORE_BASE64 }}
