@@ -1,9 +1,25 @@
 package com.wedding.gallery;
 import java.util.*;
 public final class Groups {
- public static double cosine(float[] a,float[] b){if(a.length!=b.length)return -1;double dot=0,aa=0,bb=0;for(int i=0;i<a.length;i++){dot+=(double)a[i]*b[i];aa+=(double)a[i]*a[i];bb+=(double)b[i]*b[i];}return aa==0||bb==0?-1:dot/Math.sqrt(aa*bb);}
- public static class Person {public String name;public final float[] embedding;public final Set<String> photos=new LinkedHashSet<>();public String thumbnail;public Person(String n,float[] e){name=n;embedding=e;}}
+ public static final int MAX_SAMPLES=8;
+ public static double cosine(float[] a,float[] b){if(a.length!=b.length)return -1;double dot=0,aa=0,bb=0;for(int i=0;i<a.length;i++){if(!Float.isFinite(a[i])||!Float.isFinite(b[i]))return -1;dot+=(double)a[i]*b[i];aa+=(double)a[i]*a[i];bb+=(double)b[i]*b[i];}return aa==0||bb==0?-1:dot/Math.sqrt(aa*bb);}
+ public static class Person {
+  public String name;public final float[] embedding;public final Set<String> photos=new LinkedHashSet<>();public String thumbnail;
+  public final List<float[]> samples=new ArrayList<>();
+  public Person(String n,float[] e){name=n;embedding=e;}
+  public void remember(float[] e){if(e.length!=embedding.length||cosine(e,e)<0.99||samples.size()>=MAX_SAMPLES)return;if(cosine(e,embedding)>0.98)return;for(float[] x:samples)if(cosine(e,x)>0.98)return;samples.add(e.clone());}
+  public double score(float[] e){double anchor=cosine(e,embedding),best=anchor;for(float[] x:samples)best=Math.max(best,cosine(e,x));return 0.8*best+0.2*anchor;}
+ }
  public final List<Person> people=new ArrayList<>();
- public Person add(float[] e,String photo,String thumb){Person best=null;double score=0.45;for(Person p:people){if(p.photos.contains(photo))continue;double s=cosine(e,p.embedding);if(s>=score){score=s;best=p;}}if(best==null){best=new Person("Person "+(people.size()+1),e.clone());best.thumbnail=thumb;people.add(best);}best.photos.add(photo);return best;}
+ public double threshold=0.43;
+ public Person add(float[] e,String photo,String thumb){
+  if(cosine(e,e)<0.99)throw new IllegalArgumentException("Invalid face embedding");
+  Person best=null;double top=-1,second=-1;
+  for(Person p:people){if(p.photos.contains(photo))continue;double s=p.score(e);if(s>top){second=top;top=s;best=p;}else if(s>second)second=s;}
+  if(best==null||top<threshold||top-second<0.055){int n=people.size()+1;String name;boolean exists;do{name="Person "+n++;exists=false;for(Person p:people)if(p.name.equals(name)){exists=true;break;}}while(exists);best=new Person(name,e.clone());best.thumbnail=thumb;people.add(best);}
+  else if(top>=0.58&&cosine(e,best.embedding)>=0.45)best.remember(e);
+  best.photos.add(photo);return best;
+ }
+ public void merge(Person target,Person source){if(target==source)return;target.photos.addAll(source.photos);target.remember(source.embedding);for(float[] e:source.samples)target.remember(e);people.remove(source);}
  public static Set<String> filter(List<Person> people,boolean all){Set<String> result=new LinkedHashSet<>();boolean first=true;for(Person p:people){if(first||!all)result.addAll(p.photos);else result.retainAll(p.photos);first=false;}return result;}
 }
