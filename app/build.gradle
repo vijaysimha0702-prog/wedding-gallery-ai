@@ -36,6 +36,8 @@ android {
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
+ implementation 'com.google.ai.edge.litert:litert:1.4.2'
+ implementation 'com.google.ai.edge.litert:litert-api:1.4.2'
  implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.22.0'
  implementation 'com.google.mediapipe:tasks-vision:0.10.21'
  implementation 'com.google.mlkit:image-labeling:17.0.9'
