@@ -59,7 +59,7 @@ jobs:
       - name: Verify APK signature
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk | tee signing-report.txt
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk > version-report.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree app/build/outputs/apk/debug/app-debug.apk AndroidManifest.xml > version-report.txt
           if [ "$STABLE_SIGNING" = "true" ]; then
             cp app/build/outputs/apk/debug/app-debug.apk "WeddingGalleryAI-v0.3.$GITHUB_RUN_NUMBER.apk"
           else
