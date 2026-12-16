@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -38,16 +38,55 @@ jobs:
           curl -fL https://raw.githubusercontent.com/opencv/opencv_zoo/main/models/face_recognition_sface/LICENSE -o app/src/main/assets/SFace-LICENSE.txt
           test "$(wc -c < app/src/main/assets/yunet.onnx)" -gt 100000
           test "$(wc -c < app/src/main/assets/sface.onnx)" -gt 10000000
+      - name: Configure stable signing
+        env:
+          KEYSTORE_B64: ${{ secrets.WEDDING_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.WEDDING_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::warning::Permanent signing key is not configured. This build is for testing only and may not install as an update."
+            echo "STABLE_SIGNING=false" >> "$GITHUB_ENV"
+          else
+            umask 077
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/wedding-signing.p12"
+            echo "WEDDING_KEYSTORE_PATH=$RUNNER_TEMP/wedding-signing.p12" >> "$GITHUB_ENV"
+            echo "STABLE_SIGNING=true" >> "$GITHUB_ENV"
+          fi
       - name: Unit tests and build
+        env:
+          WEDDING_KEYSTORE_PASSWORD: ${{ secrets.WEDDING_KEYSTORE_PASSWORD }}
         run: gradle --no-daemon testDebugUnitTest assembleDebug
       - name: Verify APK signature
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
-          cp app/build/outputs/apk/debug/app-debug.apk WeddingGalleryAI.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk | tee signing-report.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk > version-report.txt
+          if [ "$STABLE_SIGNING" = "true" ]; then
+            cp app/build/outputs/apk/debug/app-debug.apk "WeddingGalleryAI-v0.3.$GITHUB_RUN_NUMBER.apk"
+          else
+            cp app/build/outputs/apk/debug/app-debug.apk "WeddingGalleryAI-v0.3.$GITHUB_RUN_NUMBER-TEST-ONLY.apk"
+          fi
       - uses: actions/upload-artifact@v4
         with:
-          name: WeddingGalleryAI
-          path: WeddingGalleryAI.apk
+          name: WeddingGalleryAI-v0.3.${{ github.run_number }}
+          path: |
+            WeddingGalleryAI-*.apk
+            signing-report.txt
+            version-report.txt
+      - name: Store signed version in GitHub Releases
+        if: env.STABLE_SIGNING == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v0.3.$GITHUB_RUN_NUMBER"
+          APK="WeddingGalleryAI-$TAG.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" signing-report.txt version-report.txt --clobber
+          else
+            gh release create "$TAG" "$APK" signing-report.txt version-report.txt --target "$GITHUB_SHA" --title "Wedding Gallery AI $TAG" --notes "Signed Android build; compilation, unit tests and signature verification passed. Real-device testing may still be required."
+          fi
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/wedding-signing.p12"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
