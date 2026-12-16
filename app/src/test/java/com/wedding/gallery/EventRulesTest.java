@@ -10,4 +10,5 @@ public class EventRulesTest {
  @Test public void scenicPortrait(){assertEquals("Pre-wedding",EventRules.classify(labels("garden","model","person"),.03));}
  @Test public void noForcedClassification(){assertEquals("Unclassified",EventRules.classify(labels("person","marriage"),.1));}
  @Test public void ambiguousCeremony(){assertEquals("Unclassified",EventRules.classify(labels("sari","marriage","fire","gown","party","person"),.02));}
+ @Test public void muhurthamWithoutVisibleFire(){assertEquals("Muhurtam",EventRules.classify(labels("sari","marriage","ceremony"),.04));}
 }
