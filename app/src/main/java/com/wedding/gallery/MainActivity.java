@@ -89,6 +89,7 @@ public class MainActivity extends Activity {
   }else if(page.equals("Wedding events")){
    drawerRow(android.R.drawable.ic_menu_gallery,"Wedding event albums",this::showEventAlbums,true,false);
    drawerRow(android.R.drawable.ic_menu_edit,"Train event classifier",this::showEventTraining,false,false);
+   drawerRow(android.R.drawable.ic_menu_search,"MobileCLIP2 event review",this::showMobileClipPage,false,false);
    drawerRow(android.R.drawable.ic_menu_sort_by_size,"Classify wedding photos",this::startEventScan,false,false);
    drawerRow(android.R.drawable.ic_menu_rotate,"Reclassify all events",this::confirmEventReclassification,false,false);
   }else if(page.equals("Backup & restore")){
@@ -155,6 +156,61 @@ public class MainActivity extends Activity {
   }});
   list.setOnItemClickListener((p,v,i,id)->{SimilarPair pair=pairs.get(i);showPhotosNamed("Review similar pair "+(i+1),Arrays.asList(pair.a.uri,pair.b.uri),true);});
  }
+
+ void showMobileClipPage(){
+  inside=true;nav("Albums");heading("MobileCLIP2 event review");LinearLayout content=scrollContent();
+  boolean installed=MobileClipEvent.file(this).isFile();
+  content.addView(label(installed?"MobileCLIP2-S2 model installed":"MobileCLIP2-S2 model not installed",20,FG));
+  content.addView(label("Independent on-device vision model. Reuses selected event examples, compares held-out examples, and suggests categories for review. Existing event labels and face collections are not changed. The compatible model is about 143 MB.",14,MUTED));
+  action(content,"Get compatible ONNX model",()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(MobileClipEvent.SOURCE)));}catch(Exception e){Toast.makeText(this,"No browser available",Toast.LENGTH_SHORT).show();}},false);
+  action(content,installed?"Reinstall model":"Import downloaded model",()->{if(busy||preparingPreviews)return;new AlertDialog.Builder(this).setTitle("MobileCLIP2 model terms").setMessage("The model is distributed under Apple's Machine Learning Research Model License. Review and comply with the upstream terms before importing the exact S2 vision_model.onnx from the linked model page. The app checks the SHA-256 and performs a test inference.").setPositiveButton("Choose ONNX file",(d,w)->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivityForResult(i,47);}).setNegativeButton("Cancel",null).show();},false);
+  action(content,"Select event examples",this::showEventTraining,false);
+  if(installed){action(content,"Analyze event suggestions",this::scanMobileClipEvents,false);action(content,"Remove optional model",()->{if(busy)return;new AlertDialog.Builder(this).setTitle("Remove MobileCLIP2 model?").setMessage("Only the optional model file is removed. Your photos, selections and existing event training stay unchanged.").setPositiveButton("Remove",(d,w)->{boolean ok=MobileClipEvent.file(this).delete();showMobileClipPage();if(!ok)Toast.makeText(this,"Model could not be removed",Toast.LENGTH_SHORT).show();}).setNegativeButton("Cancel",null).show();},false);}
+ }
+ void installMobileClip(Uri uri){
+  if(busy||preparingPreviews)return;busy=true;status.setText("Checking MobileCLIP2 model file…");
+  worker.execute(()->{try{MobileClipEvent.install(this,uri);runOnUiThread(()->{busy=false;showMobileClipPage();status.setText("MobileCLIP2 checksum and inference test passed");});}
+  catch(Exception|LinkageError e){runOnUiThread(()->{busy=false;showMobileClipPage();new AlertDialog.Builder(this).setTitle("Model not installed").setMessage(String.valueOf(e.getMessage())).setPositiveButton("OK",null).show();});}});
+ }
+ void scanMobileClipEvents(){
+  if(busy||preparingPreviews)return;if(!MobileClipEvent.file(this).isFile())return;
+  Map<String,List<String>> examples=new LinkedHashMap<>();Set<String> used=new HashSet<>();
+  for(int i=0;i<4;i++){String category=EventRules.CATEGORIES[i];ArrayList<String> selection=new ArrayList<>(savedEventSampleSelection(category));selection.removeIf(u->!photos.contains(u));
+   if(selection.size()<4){Toast.makeText(this,"Select at least four examples for each of the four events",Toast.LENGTH_LONG).show();return;}
+   for(String u:selection)if(!used.add(u)){Toast.makeText(this,"Remove photos selected for more than one event",Toast.LENGTH_LONG).show();return;}examples.put(category,selection);
+  }
+  ArrayList<String> candidates=new ArrayList<>();for(String u:photos)if(!used.contains(u)&&!confirmedEvents.contains(u))candidates.add(u);
+  busy=true;cancelled=false;paused=false;status.setText("Loading MobileCLIP2…");
+  inside=true;nav("Albums");heading("MobileCLIP2 processing");body.addView(label("Existing labels are safe. This scan only creates review suggestions.",14,MUTED));
+  action(body,"Cancel scan",()->{cancelled=true;status.setText("Stopping after current photo…");},false);
+  worker.execute(()->{
+   try(MobileClipEvent model=new MobileClipEvent(MobileClipEvent.file(this))){
+    ArrayList<MobileClipEvent.Sample> refs=new ArrayList<>();int failed=0,done=0;
+    for(Map.Entry<String,List<String>> entry:examples.entrySet()){
+     int count=0;for(String u:entry.getValue()){if(cancelled)throw new IOException("Cancelled");Bitmap b=null;try{b=read(u,640);refs.add(new MobileClipEvent.Sample(u,entry.getKey(),model.features(b)));count++;}catch(Exception e){failed++;}finally{if(b!=null)b.recycle();}
+      int n=++done;runOnUiThread(()->status.setText("MobileCLIP2 examples · "+n+" / "+used.size()));
+     }if(count<4)throw new IOException("Need four readable examples for "+entry.getKey());
+    }
+    int correct=0,accepted=0;for(MobileClipEvent.Sample s:refs){String prediction=MobileClipEvent.predict(s.vector,refs,s.uri);if(!EventRules.UNKNOWN.equals(prediction))accepted++;if(s.category.equals(prediction))correct++;}
+    Map<String,ArrayList<String>> suggestions=new LinkedHashMap<>();for(String category:EventRules.CATEGORIES)suggestions.put(category,new ArrayList<>());
+    done=0;for(String u:candidates){if(cancelled)throw new IOException("Cancelled");Bitmap b=null;try{b=read(u,640);String result=MobileClipEvent.predict(model.features(b),refs,"");suggestions.computeIfAbsent(result,k->new ArrayList<>()).add(u);}catch(Exception e){failed++;}finally{if(b!=null)b.recycle();}
+     int n=++done;if(n%5==0||n==candidates.size())runOnUiThread(()->status.setText("MobileCLIP2 event scan · "+n+" / "+candidates.size()));
+    }
+    final int ok=correct,conf=accepted,skipped=failed,total=refs.size();
+    runOnUiThread(()->{busy=false;cancelled=false;showMobileClipResults(suggestions,ok,conf,total,skipped);});
+   }catch(Exception|LinkageError e){runOnUiThread(()->{busy=false;cancelled=false;showMobileClipPage();status.setText("MobileCLIP2 stopped: "+String.valueOf(e.getMessage()));});}
+  });
+ }
+ void showMobileClipResults(Map<String,ArrayList<String>> results,int correct,int accepted,int total,int skipped){
+  inside=true;nav("Albums");heading("MobileCLIP2 suggestions");LinearLayout content=scrollContent();
+  content.addView(label("Leave-one-out sample check: "+correct+" / "+total+" correct · "+accepted+" accepted · "+skipped+" unreadable",16,FG));
+  content.addView(label("This is a check on your selected examples, not independent accuracy. Closely related photos can inflate results. Predictions are review-only and do not replace existing labels.",14,MUTED));
+  for(Map.Entry<String,ArrayList<String>> e:results.entrySet()){
+   String category=e.getKey();ArrayList<String> list=e.getValue();LinearLayout card=detailCard(content);
+   detailRow(card,EventRules.UNKNOWN.equals(category)?"Needs review":category,list.size()+" suggested photos","View ›",()->showPhotosNamed(category+" · MobileCLIP2 review",list,true));
+  }
+  action(content,"Back to model settings",this::showMobileClipPage,false);
+ }
  String installedVersion(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "Unknown";}}
  void checkUpdates(){new AppUpdater(this).check();}
  void searchPeople(){if(busy)return;EditText e=new EditText(this);e.setHint("Person name");new AlertDialog.Builder(this).setTitle("Search collections").setView(e).setPositiveButton("Search",(d,i)->showPeopleMatching(e.getText().toString().trim())).setNegativeButton("Cancel",null).show();}
@@ -175,7 +231,7 @@ public class MainActivity extends Activity {
 
  void pick(boolean folder){Intent i=new Intent(folder?Intent.ACTION_OPEN_DOCUMENT_TREE:Intent.ACTION_OPEN_DOCUMENT);if(!folder){i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);}i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);startActivityForResult(i,folder?2:1);}
  void keep(Uri u,Intent d){try{getContentResolver().takePersistableUriPermission(u,d.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}}
- @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r==46){ArrayList<String> pending=new ArrayList<>(pendingOriginalDownloads);pendingOriginalDownloads.clear();if(c==RESULT_OK&&d!=null&&d.getData()!=null&&!pending.isEmpty())downloadOriginals(pending,d.getData());return;}if(c!=RESULT_OK||d==null)return;if(r==45){Uri tree=d.getData();if(tree!=null){try{getContentResolver().takePersistableUriPermission(tree,d.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION));getPreferences(0).edit().putString("backupTree",tree.toString()).apply();busy=true;worker.execute(()->{try{automaticBackup();finishScan("Automatic backup destination saved");}catch(Exception e){finishScan("Backup failed: "+e.getMessage());}});}catch(Exception e){Toast.makeText(this,"Backup folder permission unavailable",Toast.LENGTH_LONG).show();}}return;}if(r==44){ArrayList<String> selected=new ArrayList<>();if(d.getClipData()!=null){for(int j=0;j<d.getClipData().getItemCount();j++){Uri u=d.getClipData().getItemAt(j).getUri();keep(u,d);selected.add(u.toString());}}else if(d.getData()!=null){keep(d.getData(),d);selected.add(d.getData().toString());}busy=true;worker.execute(()->reconnect(selected));return;}if(r==43){if(d.getData()!=null)exportSavedBackup(d.getData());return;}if(r==41||r==42){if(d.getData()!=null)runBackup(d.getData(),r==41);return;}ArrayList<String> list=new ArrayList<>();if(r==2&&d.getData()!=null){keep(d.getData(),d);DocumentFile f=DocumentFile.fromTreeUri(this,d.getData());busy=true;startScanService();status.setText("Reading folder…");worker.execute(()->{try{walk(f,list);scan(list);}catch(Exception e){finishScan("Folder error: "+e.getMessage());}});return;}if(d.getClipData()!=null){for(int j=0;j<d.getClipData().getItemCount();j++){Uri u=d.getClipData().getItemAt(j).getUri();keep(u,d);list.add(u.toString());}}else if(d.getData()!=null){keep(d.getData(),d);list.add(d.getData().toString());}busy=true;startScanService();status.setText("Preparing scan…");worker.execute(()->scan(list));}
+ @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r==47){if(c==RESULT_OK&&d!=null&&d.getData()!=null)installMobileClip(d.getData());return;}if(r==46){ArrayList<String> pending=new ArrayList<>(pendingOriginalDownloads);pendingOriginalDownloads.clear();if(c==RESULT_OK&&d!=null&&d.getData()!=null&&!pending.isEmpty())downloadOriginals(pending,d.getData());return;}if(c!=RESULT_OK||d==null)return;if(r==45){Uri tree=d.getData();if(tree!=null){try{getContentResolver().takePersistableUriPermission(tree,d.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION));getPreferences(0).edit().putString("backupTree",tree.toString()).apply();busy=true;worker.execute(()->{try{automaticBackup();finishScan("Automatic backup destination saved");}catch(Exception e){finishScan("Backup failed: "+e.getMessage());}});}catch(Exception e){Toast.makeText(this,"Backup folder permission unavailable",Toast.LENGTH_LONG).show();}}return;}if(r==44){ArrayList<String> selected=new ArrayList<>();if(d.getClipData()!=null){for(int j=0;j<d.getClipData().getItemCount();j++){Uri u=d.getClipData().getItemAt(j).getUri();keep(u,d);selected.add(u.toString());}}else if(d.getData()!=null){keep(d.getData(),d);selected.add(d.getData().toString());}busy=true;worker.execute(()->reconnect(selected));return;}if(r==43){if(d.getData()!=null)exportSavedBackup(d.getData());return;}if(r==41||r==42){if(d.getData()!=null)runBackup(d.getData(),r==41);return;}ArrayList<String> list=new ArrayList<>();if(r==2&&d.getData()!=null){keep(d.getData(),d);DocumentFile f=DocumentFile.fromTreeUri(this,d.getData());busy=true;startScanService();status.setText("Reading folder…");worker.execute(()->{try{walk(f,list);scan(list);}catch(Exception e){finishScan("Folder error: "+e.getMessage());}});return;}if(d.getClipData()!=null){for(int j=0;j<d.getClipData().getItemCount();j++){Uri u=d.getClipData().getItemAt(j).getUri();keep(u,d);list.add(u.toString());}}else if(d.getData()!=null){keep(d.getData(),d);list.add(d.getData().toString());}busy=true;startScanService();status.setText("Preparing scan…");worker.execute(()->scan(list));}
  void pickReconnect(){if(busy||preparingPreviews)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);startActivityForResult(i,44);}
  String stablePhotoId(String value){try{Uri u=Uri.parse(value);return u.getAuthority()+":"+android.provider.DocumentsContract.getDocumentId(u);}catch(Exception e){return value;}}
  boolean accessible(String value){try(InputStream in=getContentResolver().openInputStream(Uri.parse(value))){return in!=null;}catch(Exception e){return false;}}
