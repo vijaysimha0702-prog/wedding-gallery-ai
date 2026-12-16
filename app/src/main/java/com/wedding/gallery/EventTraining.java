@@ -6,6 +6,7 @@ import org.json.*;
 final class EventTraining {
  static final int DIM=90, MAX=24;
  final Map<String,List<float[]>> references=new LinkedHashMap<>();
+ final Map<String,List<float[]>> visualReferences=new LinkedHashMap<>();
  static float[] features(Bitmap b){
   float[] f=new float[DIM],hsv=new float[3];int w=b.getWidth(),h=b.getHeight();
   // Full scene, central torso region, and lower central clothing region.
@@ -35,6 +36,17 @@ final class EventTraining {
   }
   return first<=.25&&second-first>=.045?best:EventRules.UNKNOWN;
  }
- JSONObject json()throws JSONException{JSONObject o=new JSONObject();for(Map.Entry<String,List<float[]>> entry:references.entrySet()){JSONArray list=new JSONArray();for(float[] f:entry.getValue()){JSONArray row=new JSONArray();for(float v:f)row.put((double)v);list.put(row);}o.put(entry.getKey(),list);}return o;}
- static EventTraining parse(JSONObject o)throws JSONException{EventTraining t=new EventTraining();if(o==null)return t;for(String category:EventRules.CATEGORIES){if(category.equals(EventRules.UNKNOWN))continue;JSONArray list=o.optJSONArray(category);if(list==null)continue;ArrayList<float[]> refs=new ArrayList<>();for(int i=0;i<Math.min(MAX,list.length());i++){JSONArray row=list.getJSONArray(i);if(row.length()!=DIM)continue;float[] f=new float[DIM];boolean ok=true;for(int j=0;j<DIM;j++){double v=row.getDouble(j);if(!Double.isFinite(v)||v<0||v>1){ok=false;break;}f[j]=(float)v;}if(ok)refs.add(f);}t.references.put(category,refs);}return t;}
+ boolean visualReady(){int n=0;for(String category:EventRules.CATEGORIES)if(!EventRules.UNKNOWN.equals(category)&&visualReferences.getOrDefault(category,Collections.emptyList()).size()>=3)n++;return n>=2;}
+ String predictVisual(float[] f){
+  if(!visualReady())return EventRules.UNKNOWN;
+  String best=EventRules.UNKNOWN;double first=-1,second=-1;
+  for(String category:EventRules.CATEGORIES){List<float[]> refs=visualReferences.get(category);if(EventRules.UNKNOWN.equals(category)||refs==null||refs.size()<3)continue;
+   double[] scores=new double[refs.size()];for(int i=0;i<refs.size();i++)scores[i]=Groups.cosine(f,refs.get(i));Arrays.sort(scores);
+   int n=scores.length;double score=.50*scores[n-1]+.30*scores[n-2]+.20*scores[n-3];
+   if(score>first){second=first;first=score;best=category;}else second=Math.max(second,score);
+  }
+  return first>=.58&&first-second>=.045?best:EventRules.UNKNOWN;
+ }
+ JSONObject json()throws JSONException{JSONObject o=new JSONObject();for(Map.Entry<String,List<float[]>> entry:references.entrySet()){JSONArray list=new JSONArray();for(float[] f:entry.getValue()){JSONArray row=new JSONArray();for(float v:f)row.put((double)v);list.put(row);}o.put(entry.getKey(),list);}JSONObject visual=new JSONObject();for(Map.Entry<String,List<float[]>> entry:visualReferences.entrySet()){JSONArray list=new JSONArray();for(float[] f:entry.getValue()){JSONArray row=new JSONArray();for(float v:f)row.put((double)v);list.put(row);}visual.put(entry.getKey(),list);}o.put("mobilenet-v3-small-v1",visual);return o;}
+ static EventTraining parse(JSONObject o)throws JSONException{EventTraining t=new EventTraining();if(o==null)return t;for(String category:EventRules.CATEGORIES){if(category.equals(EventRules.UNKNOWN))continue;JSONArray list=o.optJSONArray(category);if(list==null)continue;ArrayList<float[]> refs=new ArrayList<>();for(int i=0;i<Math.min(MAX,list.length());i++){JSONArray row=list.getJSONArray(i);if(row.length()!=DIM)continue;float[] f=new float[DIM];boolean ok=true;for(int j=0;j<DIM;j++){double v=row.getDouble(j);if(!Double.isFinite(v)||v<0||v>1){ok=false;break;}f[j]=(float)v;}if(ok)refs.add(f);}t.references.put(category,refs);}JSONObject visual=o.optJSONObject("mobilenet-v3-small-v1");if(visual!=null)for(String category:EventRules.CATEGORIES){if(EventRules.UNKNOWN.equals(category))continue;JSONArray rows=visual.optJSONArray(category);if(rows==null)continue;ArrayList<float[]> refs=new ArrayList<>();for(int i=0;i<Math.min(MAX,rows.length());i++){JSONArray row=rows.optJSONArray(i);if(row==null||row.length()<32||row.length()>8192)continue;float[] f=new float[row.length()];boolean ok=true;for(int j=0;j<f.length;j++){double value=row.optDouble(j,Double.NaN);if(!Double.isFinite(value)||Math.abs(value)>1.01){ok=false;break;}f[j]=(float)value;}if(ok&&Groups.cosine(f,f)>.99)refs.add(f);}t.visualReferences.put(category,refs);}return t;}
 }
