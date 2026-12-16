@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+concurrency:
+  group: wedding-gallery-build-main
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -81,6 +84,67 @@ jobs:
             grep -Fq 'com.wedding.gallery.v2.test"' version-report.txt
             cp "$APK_PATH" "WeddingGalleryAI-v2.0.$GITHUB_RUN_NUMBER-TEST-ONLY.apk"
           fi
+      - name: Create version record and source backup
+        run: |
+          python3 - <<'PY'
+          import os, hashlib, json, re, pathlib
+          n = int(os.environ["GITHUB_RUN_NUMBER"])
+          stable = os.environ["STABLE_SIGNING"] == "true"
+          name = f"2.0.{n}" + ("" if stable else "-test")
+          package = "com.wedding.gallery.v2" + ("" if stable else ".test")
+          apk = pathlib.Path(f"WeddingGalleryAI-v2.0.{n}" + ("" if stable else "-TEST-ONLY") + ".apk")
+          manifest = pathlib.Path("version-report.txt").read_text()
+          vcode = re.search(r'android:versionCode\([^)]*\)=\(type 0x10\)(0x[0-9a-fA-F]+|[0-9]+)', manifest)
+          vname = re.search(r'android:versionName\([^)]*\)="([^"]+)"', manifest)
+          if not vcode or int(vcode.group(1), 0) != n or not vname or vname.group(1) != name:
+              raise SystemExit("APK manifest version differs from the build number")
+          cert = re.search(r'^Signer #1 certificate SHA-256 digest: ([0-9a-fA-F]{64})-v2.0.${{ github.run_number }}
+          path: |
+            WeddingGalleryAI-*.apk
+            signing-report.txt
+            version-report.txt
+            app-version.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WeddingGallery-source-v2.0.${{ github.run_number }}
+          path: WeddingGallery-source-*.zip
+      - name: Store signed version in GitHub Releases
+        if: env.STABLE_SIGNING == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v2.0.$GITHUB_RUN_NUMBER"
+          APK="WeddingGalleryAI-$TAG.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists. Keep the original published files; build a new version instead."
+            exit 1
+          fi
+          # Compare with the latest published production release before moving the latest pointer.
+          PREVIOUS=$(gh release list --limit 100 --json tagName,isDraft,isPrerelease | python3 -c 'import json,sys,re; print(max([0]+[int(x["tagName"].split(".")[-1]) for x in json.load(sys.stdin) if not x["isDraft"] and not x["isPrerelease"] and re.fullmatch(r"v2\.0\.\d+", x["tagName"])]))')
+          if [ "$PREVIOUS" -ge "$GITHUB_RUN_NUMBER" ]; then
+            echo "::error::Refusing to publish a version older than an existing release."
+            exit 1
+          fi
+          gh release create "$TAG" "$APK" app-version.json signing-report.txt version-report.txt "WeddingGallery-source-v2.0.$GITHUB_RUN_NUMBER.zip" --target "$GITHUB_SHA" --title "Wedding Gallery AI $TAG" --latest --notes "Signed Android build with version and SHA-256 metadata. Source backup excludes private signing credentials. Real-device testing may still be required."
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/wedding-signing.p12"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Unit-test-results
+          path: app/build/test-results/
+, pathlib.Path("signing-report.txt").read_text(), re.M)
+          if not cert:
+              raise SystemExit("Could not read signing certificate fingerprint")
+          digest = hashlib.sha256()
+          with apk.open("rb") as stream:
+              for block in iter(lambda: stream.read(1024 * 1024), b""):
+                  digest.update(block)
+          record = {"schemaVersion": 1, "applicationId": package, "versionCode": n, "versionName": name, "apk": apk.name, "sha256": digest.hexdigest(), "sizeBytes": apk.stat().st_size, "signingCertificateSha256": cert.group(1).lower(), "permanentSigning": stable, "commit": os.environ["GITHUB_SHA"]}
+          pathlib.Path("app-version.json").write_text(json.dumps(record, indent=2) + "\n")
+          PY
+          git archive --format=zip --output="WeddingGallery-source-v2.0.$GITHUB_RUN_NUMBER.zip" HEAD
       - uses: actions/upload-artifact@v4
         with:
           name: WeddingGalleryAI-v2.0.${{ github.run_number }}
