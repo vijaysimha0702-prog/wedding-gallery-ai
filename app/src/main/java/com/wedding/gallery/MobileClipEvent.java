@@ -66,7 +66,7 @@ final class MobileClipEvent implements AutoCloseable {
  }
  static String predict(float[] vector,List<Sample> references,String exclude){
   Map<String,List<Double>> byEvent=new LinkedHashMap<>();
-  for(Sample s:references){if(s.uri.equals(exclude))continue;double similarity=0;for(int i=0;i<DIM;i++)similarity+=vector[i]*s.vector[i];byEvent.computeIfAbsent(s.category,k->new ArrayList<>()).add(similarity);}
+  for(Sample s:references){if(s.uri.equals(exclude)||s.vector.length!=vector.length)continue;double similarity=0;for(int i=0;i<vector.length;i++)similarity+=vector[i]*s.vector[i];byEvent.computeIfAbsent(s.category,k->new ArrayList<>()).add(similarity);}
   String best=EventRules.UNKNOWN;double first=-2,second=-2;int eligible=0;
   for(Map.Entry<String,List<Double>> e:byEvent.entrySet()){List<Double> scores=e.getValue();if(scores.size()<3)continue;eligible++;scores.sort(Collections.reverseOrder());double score=.5*scores.get(0)+.3*scores.get(1)+.2*scores.get(2);if(score>first){second=first;first=score;best=e.getKey();}else second=Math.max(second,score);}
   // Provisional conservative thresholds; no auto-write until actual wedding-photo evaluation.
