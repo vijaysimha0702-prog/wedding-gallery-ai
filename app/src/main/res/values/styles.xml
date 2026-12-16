@@ -1,0 +1,24 @@
+<resources>
+ <style name="GalleryTheme" parent="android:style/Theme.Material.NoActionBar">
+  <item name="android:fontFamily">sans</item>
+  <item name="android:windowBackground">#17191F</item>
+  <item name="android:colorAccent">#B5CAFF</item>
+  <item name="android:colorControlActivated">#B5CAFF</item>
+  <item name="android:colorControlNormal">#C0C4D0</item>
+  <item name="android:colorBackground">#17191F</item>
+  <item name="android:statusBarColor">#17191F</item>
+  <item name="android:navigationBarColor">#17191F</item>
+  <item name="android:windowLightStatusBar">false</item>
+  <item name="android:alertDialogTheme">@style/GalleryDialog</item>
+ </style>
+ <style name="GalleryDialog" parent="android:style/Theme.Material.Dialog.Alert">
+  <item name="android:fontFamily">sans</item>
+  <item name="android:colorAccent">#B5CAFF</item>
+  <item name="android:colorBackground">#252933</item>
+  <item name="android:windowBackground">@drawable/dialog_surface</item>
+  <item name="android:textColorPrimary">#EEF0F6</item>
+  <item name="android:textColorSecondary">#C0C4D0</item>
+  <item name="android:windowMinWidthMajor">68%</item>
+  <item name="android:windowMinWidthMinor">88%</item>
+ </style>
+</resources>
