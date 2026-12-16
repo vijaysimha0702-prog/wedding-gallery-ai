@@ -23,6 +23,40 @@ public final class Groups {
  public static boolean named(Person p){return !p.name.matches("Person [0-9]+");}
  public static double similarity(Person a,Person b){double best=a.score(b.embedding);for(float[] e:b.samples)best=Math.max(best,a.score(e));return Math.max(best,b.score(a.embedding));}
  public static boolean suggestible(Person a,Person b){return a!=b&&!(named(a)&&named(b)&&!a.name.equalsIgnoreCase(b.name))&&Collections.disjoint(a.photos,b.photos)&&Collections.disjoint(a.removedPhotos,b.photos)&&Collections.disjoint(b.removedPhotos,a.photos);}
+ public static final class Candidate {
+  public final ArrayList<Person> members=new ArrayList<>();
+  public double minimum=1;
+  public boolean high=true;
+  Candidate(Person p){members.add(p);}
+  public Person target(){return members.get(0);}
+ }
+ // Each member must match every other member: no transitive chain merges.
+ // Strong threshold is deliberately conservative and is not a calibrated probability.
+ public static List<Candidate> candidates(List<Person> input,boolean strongOnly){
+  ArrayList<Person> ordered=new ArrayList<>(input);
+  ordered.sort(Comparator.<Person,Boolean>comparing(Groups::named).reversed().thenComparing(Comparator.comparingInt((Person p)->p.photos.size()).reversed()).thenComparing(p->p.name));
+  ArrayList<Candidate> clusters=new ArrayList<>();
+  for(Person p:ordered){
+   Candidate best=null;double bestMin=0;boolean bestHigh=false;
+   for(Candidate c:clusters){
+    double min=1;boolean high=c.high,ok=true;
+    for(Person member:c.members){
+     if(!suggestible(p,member)){ok=false;break;}
+     double anchor=cosine(p.embedding,member.embedding);
+     double score=similarity(p,member);
+     if(score<0.60){ok=false;break;}
+     high=high&&score>=0.88&&anchor>=0.85;
+     min=Math.min(min,score);
+     if(strongOnly&&!high){ok=false;break;}
+    }
+    if(ok&&min>bestMin){best=c;bestMin=min;bestHigh=high;}
+   }
+   if(best==null)clusters.add(new Candidate(p));else{best.members.add(p);best.minimum=Math.min(best.minimum,bestMin);best.high=bestHigh;}
+  }
+  clusters.removeIf(c->c.members.size()<2);
+  clusters.sort(Comparator.<Candidate,Boolean>comparing(c->c.high).reversed().thenComparing(Comparator.comparingInt((Candidate c)->c.members.size()).reversed()));
+  return clusters;
+ }
  public void merge(Person target,Person source){if(target==source)return;target.photos.addAll(source.photos);target.removedPhotos.addAll(source.removedPhotos);target.removedPhotos.removeAll(target.photos);target.remember(source.embedding);for(float[] e:source.samples)target.remember(e);people.remove(source);}
  public static Set<String> filter(List<Person> people,boolean all){Set<String> result=new LinkedHashSet<>();boolean first=true;for(Person p:people){if(first||!all)result.addAll(p.photos);else result.retainAll(p.photos);first=false;}return result;}
 }
