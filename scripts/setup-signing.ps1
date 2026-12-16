@@ -13,10 +13,11 @@ if (Test-Path $dir) { throw "A signing backup already exists at $dir. Do not gen
 New-Item -ItemType Directory -Path $dir | Out-Null
 $key = Join-Path $dir 'wedding-signing.p12'
 $cert = Join-Path $dir 'wedding-cert.der'
-$random = New-Object byte[] 32
-$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-try { $rng.GetBytes($random) } finally { $rng.Dispose() }
-$password = [Convert]::ToBase64String($random)
+Write-Host 'Choose a strong unique signing password (at least 16 characters) and save it in your private password manager. It is required to restore the key on another computer.'
+$secure = Read-Host 'Signing password' -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try { $password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
+if ($password.Length -lt 16) { Remove-Item $dir; throw 'Use a password with at least 16 characters. No signing key was created.' }
 $env:WEDDING_LOCAL_PASSWORD = $password
 function Set-Secret([string]$name, [string]$value) {
   $info = New-Object System.Diagnostics.ProcessStartInfo
@@ -37,12 +38,12 @@ try {
   Set-Secret 'WEDDING_KEYSTORE_BASE64' ([Convert]::ToBase64String([IO.File]::ReadAllBytes($key)))
   Set-Secret 'WEDDING_KEYSTORE_PASSWORD' $password
   Set-Secret 'WEDDING_CERT_SHA256' $fingerprint
-  Write-Host "Permanent signing configured. Keep the private key and encrypted password backup at $dir. Do not share them."
+  Write-Host "Permanent signing configured. Back up wedding-signing.p12 and wedding-cert.der from $dir to your private storage. Keep the password separately in your password manager. Do not share them. The DPAPI password file is only recoverable under the same Windows user profile."
   Write-Host "Certificate SHA256: $fingerprint"
   gh workflow run android.yml --repo $repo --ref main
   if ($LASTEXITCODE -ne 0) { Write-Warning 'Secrets are saved. Start Build Wedding Gallery APK manually from GitHub Actions.' }
 } finally {
   Remove-Item Env:WEDDING_LOCAL_PASSWORD -ErrorAction SilentlyContinue
   $password = $null
-  [Array]::Clear($random,0,$random.Length)
+  $secure.Dispose()
 }
