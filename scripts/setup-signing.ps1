@@ -35,6 +35,30 @@ try {
   & keytool -exportcert -keystore $key -alias wedding -storepass:env WEDDING_LOCAL_PASSWORD -file $cert
   if ($LASTEXITCODE -ne 0) { throw 'Certificate export failed.' }
   $fingerprint = (Get-FileHash -Algorithm SHA256 $cert).Hash.ToLowerInvariant()
+  # Make an owner-held recovery archive before uploading signing secrets.
+  # The PKCS12 is password protected; never include the password or DPAPI file.
+  $backup = Join-Path $dir 'WeddingGallery-recovery.zip'
+  $stage = Join-Path $dir 'recovery-staging'
+  $checkout = Join-Path $stage 'repo'
+  New-Item -ItemType Directory -Path $stage | Out-Null
+  try {
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'Git is required to archive the project source.' }
+    gh repo clone $repo $checkout -- --depth 1 --branch main
+    if ($LASTEXITCODE -ne 0) { throw 'Could not download the private source repository.' }
+    $sourceZip = Join-Path $stage 'source-code.zip'
+    git -C $checkout archive --format=zip --output=$sourceZip HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Could not create the source snapshot.' }
+    $commit = git -C $checkout rev-parse HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Could not identify the backed-up commit.' }
+    $readme = Join-Path $stage 'RECOVERY.txt'
+    @("Wedding Gallery AI private recovery archive", "Repository: $repo", "Source commit: $commit", "Production package: com.wedding.gallery.v2", "Signing alias: wedding", "Certificate SHA256: $fingerprint", "The PKCS12 key is password-protected. Retrieve its password from your own password manager.", "Never share this ZIP or upload it to a public repository.", "Restore the exact same key and password; never generate a replacement for an installed production app.", "Source snapshots do not include original photos, face collections or downloaded build dependencies.") | Set-Content -Path $readme -Encoding UTF8
+    Compress-Archive -LiteralPath @($sourceZip,$key,$cert,$readme) -DestinationPath $backup
+    Write-Host "Private recovery ZIP saved at $backup. Copy it to private backup storage."
+  } catch {
+    Write-Warning "Recovery ZIP could not be created: $($_.Exception.Message). The key remains saved in $dir. Back it up separately before installing any production APK."
+  } finally {
+    if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+  }
   Set-Secret 'WEDDING_KEYSTORE_BASE64' ([Convert]::ToBase64String([IO.File]::ReadAllBytes($key)))
   Set-Secret 'WEDDING_KEYSTORE_PASSWORD' $password
   Set-Secret 'WEDDING_CERT_SHA256' $fingerprint
