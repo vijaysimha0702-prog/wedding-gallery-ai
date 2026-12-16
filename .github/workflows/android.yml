@@ -138,6 +138,46 @@ jobs:
             exit 1
           fi
           gh release create "$TAG" "$APK" app-version.json signing-report.txt version-report.txt "WeddingGallery-source-v2.0.$GITHUB_RUN_NUMBER.zip" --target "$GITHUB_SHA" --title "Wedding Gallery AI $TAG" --latest --notes "Signed Android build with version and SHA-256 metadata. Source backup excludes private signing credentials. Real-device testing may still be required."
+      - name: Publish verified update to Firebase
+        if: env.STABLE_SIGNING == 'true'
+        env:
+          ENABLE_APK_PUBLISH: ${{ vars.ENABLE_APK_PUBLISH }}
+          UPDATE_APK_BUCKET: ${{ vars.UPDATE_APK_BUCKET }}
+          FIREBASE_PUBLISHER_CREDENTIALS: ${{ secrets.FIREBASE_PUBLISHER_CREDENTIALS }}
+        run: |
+          if [ "$ENABLE_APK_PUBLISH" != "true" ]; then
+            echo "::warning::In-app update publishing is disabled until the private repository owner configures APK hosting and Firebase authorization."
+            exit 0
+          fi
+          test -n "$UPDATE_APK_BUCKET" && test -n "$FIREBASE_PUBLISHER_CREDENTIALS"
+          python3 -m pip install --quiet google-cloud-storage google-auth requests
+          python3 - <<'PY'
+          import json, os, pathlib, requests
+          from google.oauth2 import service_account
+          from google.auth.transport.requests import AuthorizedSession
+          from google.cloud import storage
+          record = json.loads(pathlib.Path("app-version.json").read_text())
+          assert record["permanentSigning"] and record["applicationId"] == "com.wedding.gallery.v2"
+          creds = service_account.Credentials.from_service_account_info(json.loads(os.environ["FIREBASE_PUBLISHER_CREDENTIALS"]), scopes=["https://www.googleapis.com/auth/cloud-platform", "https://www.googleapis.com/auth/firebase.database", "https://www.googleapis.com/auth/userinfo.email"])
+          client = storage.Client(project="wedding-gallery-ai", credentials=creds)
+          blob = client.bucket(os.environ["UPDATE_APK_BUCKET"]).blob("updates/" + record["apk"])
+          blob.upload_from_filename(record["apk"], content_type="application/vnd.android.package-archive", if_generation_match=0)
+          # The owner must explicitly configure a readable APK host; never change bucket ACLs here.
+          url = blob.public_url
+          with requests.get(url, stream=True, allow_redirects=False, timeout=30) as response:
+              if response.status_code != 200 or int(response.headers.get("Content-Length", "-1")) != record["sizeBytes"]:
+                  raise RuntimeError("APK host is not anonymously readable or size differs; version metadata was not published.")
+          record["downloadUrl"] = url
+          endpoint = "https://wedding-gallery-ai-default-rtdb.firebaseio.com/settings/app.json"
+          session = AuthorizedSession(creds)
+          previous = session.get(endpoint, headers={"X-Firebase-ETag":"true"}, timeout=30)
+          previous.raise_for_status()
+          if int((previous.json() or {}).get("versionCode", 0)) >= record["versionCode"]:
+              raise RuntimeError("Refusing to overwrite an equal or newer update.")
+          published = session.put(endpoint, json=record, headers={"if-match":previous.headers["ETag"]}, timeout=30)
+          published.raise_for_status()
+          print("Published verified update", record["versionName"])
+          PY
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/wedding-signing.p12"
