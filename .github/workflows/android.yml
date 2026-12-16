@@ -57,22 +57,29 @@ jobs:
       - name: Unit tests and build
         env:
           WEDDING_KEYSTORE_PASSWORD: ${{ secrets.WEDDING_KEYSTORE_PASSWORD }}
-        run: gradle --no-daemon testDebugUnitTest assembleDebug
+        run: |
+          if [ "$STABLE_SIGNING" = "true" ]; then
+            gradle --no-daemon testDebugUnitTest assembleRelease
+          else
+            gradle --no-daemon testDebugUnitTest assembleDebug
+          fi
       - name: Verify APK signature
         env:
           EXPECTED_CERT: ${{ secrets.WEDDING_CERT_SHA256 }}
         run: |
           set -o pipefail
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk | tee signing-report.txt
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree app/build/outputs/apk/debug/app-debug.apk AndroidManifest.xml > version-report.txt
+          if [ "$STABLE_SIGNING" = "true" ]; then APK_PATH=app/build/outputs/apk/release/app-release.apk; else APK_PATH=app/build/outputs/apk/debug/app-debug.apk; fi
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK_PATH" | tee signing-report.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$APK_PATH" AndroidManifest.xml > version-report.txt
           if [ "$STABLE_SIGNING" = "true" ]; then
             ACTUAL_CERT=$(sed -n "s/^Signer #1 certificate SHA-256 digest: //p" signing-report.txt | head -n 1)
             test -n "$ACTUAL_CERT" && test "$(echo "$ACTUAL_CERT" | tr A-F a-f)" = "$(echo "$EXPECTED_CERT" | tr -d ":" | tr A-F a-f)" || { echo "::error::Signing certificate does not match the pinned certificate."; exit 1; }
-            grep -q "com.wedding.gallery.v2" version-report.txt
-            cp app/build/outputs/apk/debug/app-debug.apk "WeddingGalleryAI-v2.0.$GITHUB_RUN_NUMBER.apk"
+            grep -Fq 'com.wedding.gallery.v2"' version-report.txt
+            ! grep -Fq 'com.wedding.gallery.v2.test"' version-report.txt
+            cp "$APK_PATH" "WeddingGalleryAI-v2.0.$GITHUB_RUN_NUMBER.apk"
           else
-            grep -q "com.wedding.gallery.v2.test" version-report.txt
-            cp app/build/outputs/apk/debug/app-debug.apk "WeddingGalleryAI-v2.0.$GITHUB_RUN_NUMBER-TEST-ONLY.apk"
+            grep -Fq 'com.wedding.gallery.v2.test"' version-report.txt
+            cp "$APK_PATH" "WeddingGalleryAI-v2.0.$GITHUB_RUN_NUMBER-TEST-ONLY.apk"
           fi
       - uses: actions/upload-artifact@v4
         with:
