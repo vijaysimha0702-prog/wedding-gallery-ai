@@ -11,33 +11,39 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.util.*;
 
-/** Independent, opt-in MobileCLIP2-S2 vision encoder; existing MobileNet training is never overwritten. */
+/** Independent, opt-in SigLIP2-base-patch16-224 (Apache-2.0) vision encoder; existing MobileNet training is never overwritten. */
 final class MobileClipEvent implements AutoCloseable {
- static final String SOURCE="https://huggingface.co/plhery/mobileclip2-onnx/blob/main/onnx/s2/vision_model.onnx";
- static final String SHA256="a841f72c5a5085748bbe271a1d5718aba877822a15cba865bdbd0d37036b849e";
- static final int SIZE=256,DIM=512;
+ static final String SOURCE="https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/resolve/ba1f3b0843f24bc5417d38e19c37b287d719b2f4/onnx/vision_model_quantized.onnx";
+ static final String SHA256="5f2b401c1a4fc095702a5d45348e17ad46c4f87064085365b43c6e8eaa5c0070";
+ static final int SIZE=224,DIM=768;
  private final OrtEnvironment env=OrtEnvironment.getEnvironment();
  private final OrtSession session;
- static File file(Context c){File dir=new File(c.getFilesDir(),"optional-models");dir.mkdirs();return new File(dir,"mobileclip2-s2-"+SHA256.substring(0,12)+".onnx");}
+ static File file(Context c){File dir=new File(c.getFilesDir(),"optional-models");dir.mkdirs();return new File(dir,"siglip2-base-int8-"+SHA256.substring(0,12)+".onnx");}
  MobileClipEvent(File file)throws OrtException,IOException{
   try(OrtSession.SessionOptions opts=new OrtSession.SessionOptions()){
    opts.setIntraOpNumThreads(2);opts.setInterOpNumThreads(1);
    session=env.createSession(file.getAbsolutePath(),opts);
   }
-  if(!session.getInputNames().contains("pixel_values")||!session.getOutputNames().contains("image_embeds")){session.close();throw new IOException("Unexpected MobileCLIP2 input or output");}
+  if(!session.getInputNames().contains("pixel_values")||!session.getOutputNames().contains("image_embeds")){session.close();throw new IOException("Unexpected SigLIP2 input or output");}
  }
- static void install(Context c,Uri uri)throws Exception{
-  File dst=file(c),tmp=File.createTempFile("mobileclip2-",".partial",dst.getParentFile());
+ static void install(Context c,Uri uri)throws Exception{installStream(c,c.getContentResolver().openInputStream(uri));}
+ static void download(Context c)throws Exception{
+  java.net.HttpURLConnection connection=(java.net.HttpURLConnection)new java.net.URL(SOURCE).openConnection();
+  connection.setConnectTimeout(20000);connection.setReadTimeout(60000);connection.setInstanceFollowRedirects(true);
+  try{if(connection.getResponseCode()!=200)throw new IOException("Download HTTP "+connection.getResponseCode());installStream(c,connection.getInputStream());}finally{connection.disconnect();}
+ }
+ private static void installStream(Context c,InputStream source)throws Exception{
+  File dst=file(c),tmp=File.createTempFile("siglip2-",".partial",dst.getParentFile());
   try{
    MessageDigest digest=MessageDigest.getInstance("SHA-256");
-   try(InputStream in=c.getContentResolver().openInputStream(uri);FileOutputStream out=new FileOutputStream(tmp)){
+   try(InputStream in=source;FileOutputStream out=new FileOutputStream(tmp)){
     if(in==null)throw new IOException("Cannot open selected file");
     byte[] buf=new byte[65536];int n;long total=0;
     while((n=in.read(buf))!=-1){total+=n;if(total>180L*1024*1024)throw new IOException("Unexpected file size");digest.update(buf,0,n);out.write(buf,0,n);}
     out.getFD().sync();
    }
    StringBuilder actual=new StringBuilder();for(byte b:digest.digest())actual.append(String.format(Locale.ROOT,"%02x",b&255));
-   if(!SHA256.equals(actual.toString()))throw new IOException("Checksum mismatch: choose the exact supported S2 vision model");
+   if(!SHA256.equals(actual.toString()))throw new IOException("Checksum mismatch: choose the exact supported SigLIP2 quantized vision model");
    try(MobileClipEvent model=new MobileClipEvent(tmp)){
     Bitmap test=Bitmap.createBitmap(SIZE,SIZE,Bitmap.Config.ARGB_8888);
     try{test.eraseColor(Color.rgb(120,150,180));model.features(test);}finally{test.recycle();}
@@ -46,12 +52,11 @@ final class MobileClipEvent implements AutoCloseable {
   }finally{tmp.delete();}
  }
  float[] features(Bitmap bitmap)throws Exception{
-  int side=Math.min(bitmap.getWidth(),bitmap.getHeight());
-  Bitmap crop=Bitmap.createBitmap(bitmap,(bitmap.getWidth()-side)/2,(bitmap.getHeight()-side)/2,side,side);
+  Bitmap crop=bitmap;
   Bitmap scaled=Bitmap.createScaledBitmap(crop,SIZE,SIZE,true);
   try{
    int count=SIZE*SIZE;int[] rgb=new int[count];scaled.getPixels(rgb,0,SIZE,0,0,SIZE,SIZE);
-   float[] chw=new float[3*count];for(int i=0;i<count;i++){int p=rgb[i];chw[i]=Color.red(p)/255f;chw[count+i]=Color.green(p)/255f;chw[2*count+i]=Color.blue(p)/255f;}
+   float[] chw=new float[3*count];for(int i=0;i<count;i++){int p=rgb[i];chw[i]=Color.red(p)/127.5f-1f;chw[count+i]=Color.green(p)/127.5f-1f;chw[2*count+i]=Color.blue(p)/127.5f-1f;}
    try(OnnxTensor input=OnnxTensor.createTensor(env,FloatBuffer.wrap(chw),new long[]{1,3,SIZE,SIZE});OrtSession.Result output=session.run(Collections.singletonMap("pixel_values",input))){
     Object value=output.get("image_embeds").orElseThrow(()->new IOException("Embedding output missing")).getValue();
     if(!(value instanceof float[][])||((float[][])value).length!=1||((float[][])value)[0].length!=DIM)throw new IOException("Unexpected embedding shape");
