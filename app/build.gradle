@@ -17,7 +17,7 @@ android {
    if (permanentKey) {
     storeFile file(permanentKey)
     storePassword System.getenv('WEDDING_KEYSTORE_PASSWORD')
-    keyAlias 'wedding'
+    keyAlias 'wedding-gallery'
     keyPassword System.getenv('WEDDING_KEYSTORE_PASSWORD')
    }
   }
