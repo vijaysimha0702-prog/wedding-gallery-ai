@@ -54,10 +54,8 @@ public class MainActivity extends Activity {
  void showMenu(){
   if(drawerOverlay!=null){closeDrawer();return;}
   drawerOverlay=new FrameLayout(this);drawerOverlay.setBackgroundColor(0x99000000);appFrame.addView(drawerOverlay,new FrameLayout.LayoutParams(-1,-1));drawerOverlay.setOnClickListener(v->closeDrawer());root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-  ScrollView panel=new ScrollView(this);panel.setFillViewport(true);panel.setVerticalScrollBarEnabled(false);panel.setBackground(rounded(0xff303034,28));panel.setClickable(true);int height=Math.min(dp(620),Math.round(getResources().getDisplayMetrics().heightPixels*.78f));FrameLayout.LayoutParams sheet=new FrameLayout.LayoutParams(-1,height,Gravity.BOTTOM);sheet.setMargins(dp(10),0,dp(10),dp(12));drawerOverlay.addView(panel,sheet);drawerContent=new LinearLayout(this);drawerContent.setOrientation(1);drawerContent.setPadding(dp(12),dp(12),dp(12),dp(20));panel.addView(drawerContent);renderDrawer("");panel.setTranslationY(height);panel.animate().translationY(0).setDuration(190).start();
+  ScrollView panel=new ScrollView(this);panel.setFillViewport(true);panel.setVerticalScrollBarEnabled(false);panel.setBackground(rounded(0xff252527,18));panel.setClickable(true);int width=Math.min(dp(350),Math.round(getResources().getDisplayMetrics().widthPixels*.84f));drawerOverlay.addView(panel,new FrameLayout.LayoutParams(width,-1,Gravity.LEFT));drawerContent=new LinearLayout(this);drawerContent.setOrientation(1);drawerContent.setPadding(dp(12),dp(12),dp(12),dp(20));panel.addView(drawerContent);renderDrawer("");panel.setTranslationX(-width);panel.animate().translationX(0).setDuration(190).start();
  }
- void menuTile(LinearLayout row,int icon,String title,Runnable task,boolean available,boolean submenu){LinearLayout tile=new LinearLayout(this);tile.setOrientation(1);tile.setGravity(Gravity.CENTER);tile.setPadding(dp(2),dp(10),dp(2),dp(10));row.addView(tile,new LinearLayout.LayoutParams(0,-2,1));ImageView image=new ImageView(this);image.setImageResource(icon);image.setColorFilter(FG);image.setPadding(dp(14),dp(14),dp(14),dp(14));image.setBackground(rounded(0xff55555c,28));tile.addView(image,new LinearLayout.LayoutParams(dp(56),dp(56)));TextView name=label(title,12,FG);name.setGravity(Gravity.CENTER);name.setPadding(0,dp(8),0,0);tile.addView(name);tile.setContentDescription(title);tile.setOnClickListener(v->{if(!available&&(busy||preparingPreviews)){Toast.makeText(this,"Finish the current task first",Toast.LENGTH_SHORT).show();return;}if(!submenu)closeDrawer();task.run();});}
- LinearLayout menuGridRow(){LinearLayout row=new LinearLayout(this);drawerContent.addView(row,new LinearLayout.LayoutParams(-1,-2));return row;}
  void drawerDivider(){View line=new View(this);line.setBackgroundColor(0xff505055);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.setMargins(dp(10),dp(12),dp(10),dp(12));drawerContent.addView(line,lp);}
  void drawerRow(int icon,String title,Runnable action,boolean availableDuringWork,boolean submenu){
   LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(12),dp(12),dp(10),dp(12));row.setMinimumHeight(dp(56));drawerContent.addView(row,new LinearLayout.LayoutParams(-1,-2));
@@ -70,22 +68,17 @@ public class MainActivity extends Activity {
   LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(12),dp(12),dp(8),dp(20));drawerContent.addView(header);if(!page.isEmpty()){TextView back=label("‹",28,FG);back.setPadding(0,0,dp(16),0);header.addView(back);back.setOnClickListener(v->renderDrawer(""));}TextView title=label(page.isEmpty()?"Wedding Gallery AI":page,22,FG);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));TextView close=label("×",25,MUTED);close.setPadding(dp(8),0,dp(8),0);header.addView(close);close.setContentDescription("Close menu");close.setOnClickListener(v->closeDrawer());
   if(page.isEmpty()){
    if(importing||rebuilding||categorizing){drawerRow(android.R.drawable.ic_media_pause,paused?"Resume processing":"Pause processing",()->{paused=!paused;String message=paused?"Pausing after active photos…":"Resuming processing…";status.setText(message);ScanService.refresh(message);},true,false);drawerRow(android.R.drawable.ic_menu_close_clear_cancel,"Cancel processing",()->{cancelled=true;paused=false;status.setText("Stopping processing…");ScanService.refresh("Stopping processing…");},true,false);drawerDivider();}
-   LinearLayout gridRow=menuGridRow();
-   menuTile(gridRow,android.R.drawable.ic_menu_gallery,"Photos",()->showPhotosNamed("All wedding photos",photos,false),true,false);
-   menuTile(gridRow,android.R.drawable.ic_menu_agenda,"Collections",this::showAlbums,true,false);
-   menuTile(gridRow,android.R.drawable.ic_menu_today,"Events",()->renderDrawer("Wedding events"),true,true);
-   menuTile(gridRow,android.R.drawable.ic_menu_myplaces,"Faces",()->renderDrawer("Face recognition"),true,true);
-   gridRow=menuGridRow();
-   menuTile(gridRow,android.R.drawable.ic_menu_add,"Import",this::importMenu,false,false);
-   menuTile(gridRow,android.R.drawable.ic_menu_rotate,"Reconnect",this::pickReconnect,false,false);
-   menuTile(gridRow,android.R.drawable.ic_menu_save,"Offline",this::preparePreviews,false,false);
-   menuTile(gridRow,android.R.drawable.ic_menu_search,"Together",this::selectPeople,false,false);
-   gridRow=menuGridRow();
-   menuTile(gridRow,android.R.drawable.ic_menu_save,"Backup",()->renderDrawer("Backup & restore"),true,true);
-   menuTile(gridRow,android.R.drawable.ic_menu_preferences,"Settings",()->renderDrawer("Settings & updates"),true,true);
-   menuTile(gridRow,android.R.drawable.ic_menu_edit,"Training",this::showEventTraining,false,false);
-   menuTile(gridRow,android.R.drawable.ic_menu_rotate,"Updates",this::checkUpdates,false,false);
+   drawerRow(android.R.drawable.ic_menu_gallery,"Photos",()->showPhotosNamed("All wedding photos",photos,false),true,false);
+   drawerRow(android.R.drawable.ic_menu_agenda,"Collections",this::showAlbums,true,false);drawerDivider();
+   drawerRow(android.R.drawable.ic_menu_add,"Import photos",this::importMenu,false,false);
    if(!busy&&queueFile().exists())drawerRow(android.R.drawable.ic_media_play,"Resume pending import",this::resumePending,false,false);
+   drawerRow(android.R.drawable.ic_menu_rotate,"Reconnect Drive photos",this::pickReconnect,false,false);
+   drawerRow(android.R.drawable.ic_menu_save,"Offline previews",this::preparePreviews,false,false);drawerDivider();
+   drawerRow(android.R.drawable.ic_menu_myplaces,"Face recognition",()->renderDrawer("Face recognition"),true,true);
+   drawerRow(android.R.drawable.ic_menu_today,"Wedding events",()->renderDrawer("Wedding events"),true,true);
+   drawerRow(android.R.drawable.ic_menu_search,"Find photos together",this::selectPeople,false,false);drawerDivider();
+   drawerRow(android.R.drawable.ic_menu_save,"Backup & restore",()->renderDrawer("Backup & restore"),true,true);
+   drawerRow(android.R.drawable.ic_menu_preferences,"Settings & updates",()->renderDrawer("Settings & updates"),true,true);
    TextView footer=label("Version "+installedVersion(),13,MUTED);footer.setPadding(dp(16),dp(22),dp(12),dp(12));drawerContent.addView(footer);
   }else if(page.equals("Face recognition")){
    drawerRow(android.R.drawable.ic_menu_preferences,"Face scan quality",this::quality,false,false);
