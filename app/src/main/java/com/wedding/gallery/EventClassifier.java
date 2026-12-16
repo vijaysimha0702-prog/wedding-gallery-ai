@@ -14,7 +14,7 @@ final class EventClassifier implements AutoCloseable {
   for(ImageLabel l:Tasks.await(labeler.process(InputImage.fromBitmap(b,0)),45,TimeUnit.SECONDS))labels.put(l.getText().toLowerCase(Locale.ROOT),l.getConfidence());
   int step=Math.max(1,Math.min(b.getWidth(),b.getHeight())/48),total=0,yellow=0;float[] hsv=new float[3];
   for(int y=0;y<b.getHeight();y+=step)for(int x=0;x<b.getWidth();x+=step){Color.colorToHSV(b.getPixel(x,y),hsv);total++;if(hsv[0]>=38&&hsv[0]<=72&&hsv[1]>=.45&&hsv[2]>=.55)yellow++;}
-  return EventRules.classify(labels,yellow/(double)Math.max(1,total));
+  return EventScene.match(b,EventRules.classify(labels,yellow/(double)Math.max(1,total)));
  }
  @Override public void close(){labeler.close();}
 }
