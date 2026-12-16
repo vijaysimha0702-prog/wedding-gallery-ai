@@ -4,13 +4,13 @@ public final class Groups {
  public static final int MAX_SAMPLES=8;
  public static double cosine(float[] a,float[] b){if(a.length!=b.length)return -1;double dot=0,aa=0,bb=0;for(int i=0;i<a.length;i++){if(!Float.isFinite(a[i])||!Float.isFinite(b[i]))return -1;dot+=(double)a[i]*b[i];aa+=(double)a[i]*a[i];bb+=(double)b[i]*b[i];}return aa==0||bb==0?-1:dot/Math.sqrt(aa*bb);}
  public static class Person {
-  public String name;public final float[] embedding;public final Set<String> photos=new LinkedHashSet<>();public String thumbnail;
+  public volatile String name;public final float[] embedding;public final Set<String> photos=new java.util.concurrent.CopyOnWriteArraySet<>();public volatile String thumbnail;
   public final List<float[]> samples=new ArrayList<>();
   public Person(String n,float[] e){name=n;embedding=e;}
   public void remember(float[] e){if(e.length!=embedding.length||cosine(e,e)<0.99||samples.size()>=MAX_SAMPLES)return;if(cosine(e,embedding)>0.98)return;for(float[] x:samples)if(cosine(e,x)>0.98)return;samples.add(e.clone());}
   public double score(float[] e){double anchor=cosine(e,embedding),best=anchor;for(float[] x:samples)best=Math.max(best,cosine(e,x));return 0.8*best+0.2*anchor;}
  }
- public final List<Person> people=new ArrayList<>();
+ public final List<Person> people=new java.util.concurrent.CopyOnWriteArrayList<>();
  public double threshold=0.43;
  public Person add(float[] e,String photo,String thumb){
   if(cosine(e,e)<0.99)throw new IllegalArgumentException("Invalid face embedding");
