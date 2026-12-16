@@ -76,6 +76,7 @@ public class MainActivity extends Activity {
    drawerRow(android.R.drawable.ic_menu_save,"Offline previews",this::offlineSettings,true,false);drawerDivider();
    drawerRow(android.R.drawable.ic_menu_myplaces,"Face recognition",()->renderDrawer("Face recognition"),true,true);
    drawerRow(android.R.drawable.ic_menu_today,"Wedding events",()->renderDrawer("Wedding events"),true,true);
+   drawerRow(android.R.drawable.ic_menu_search,"Find similar photos",this::scanSimilarPhotos,false,false);
    drawerRow(android.R.drawable.ic_menu_search,"Find photos together",this::selectPeople,false,false);drawerDivider();
    drawerRow(android.R.drawable.ic_menu_save,"Backup & restore",()->renderDrawer("Backup & restore"),true,true);
    drawerRow(android.R.drawable.ic_menu_preferences,"Settings & updates",()->renderDrawer("Settings & updates"),true,true);
@@ -100,6 +101,59 @@ public class MainActivity extends Activity {
    drawerRow(android.R.drawable.ic_menu_preferences,"Face scan quality",this::quality,false,false);
    TextView info=label("Installed version: "+installedVersion()+"\nOriginal photos remain in their source.",14,MUTED);info.setPadding(dp(16),dp(20),dp(16),dp(8));drawerContent.addView(info);
   }
+ }
+
+ // DCT perceptual hash: compare visual candidates only; never delete or merge originals.
+ static final class PhotoHash {
+  final String uri; final long bits; final double aspect;
+  PhotoHash(String uri,long bits,double aspect){this.uri=uri;this.bits=bits;this.aspect=aspect;}
+  static long compute(double[] pixels){
+   if(pixels.length!=1024)throw new IllegalArgumentException("32 x 32 pixels required");
+   double[][] cos=new double[8][32];
+   for(int u=0;u<8;u++)for(int x=0;x<32;x++)cos[u][x]=Math.cos((2*x+1)*u*Math.PI/64);
+   double[][] rows=new double[32][8];
+   for(int y=0;y<32;y++)for(int u=0;u<8;u++)for(int x=0;x<32;x++)rows[y][u]+=pixels[y*32+x]*cos[u][x];
+   double[] coeff=new double[63];int n=0;
+   for(int v=0;v<8;v++)for(int u=0;u<8;u++){if(u==0&&v==0)continue;double sum=0;for(int y=0;y<32;y++)sum+=rows[y][u]*cos[v][y];coeff[n++]=sum*(u==0?Math.sqrt(0.5):1)*(v==0?Math.sqrt(0.5):1);}
+   double[] sorted=coeff.clone();Arrays.sort(sorted);double median=sorted[31];long bits=0;for(int i=0;i<63;i++)if(coeff[i]>median+1e-8)bits|=1L<<i;return bits;
+  }
+  static PhotoHash from(String uri,Bitmap bitmap){
+   Bitmap small=Bitmap.createScaledBitmap(bitmap,32,32,true);
+   try{int[] colors=new int[1024];small.getPixels(colors,0,32,0,0,32,32);double[] gray=new double[1024];double sum=0,squared=0;for(int i=0;i<1024;i++){int p=colors[i];double g=0.299*Color.red(p)+0.587*Color.green(p)+0.114*Color.blue(p);gray[i]=g;sum+=g;squared+=g*g;}if(squared/1024-Math.pow(sum/1024,2)<25)return null;return new PhotoHash(uri,compute(gray),(double)bitmap.getWidth()/bitmap.getHeight());}finally{if(small!=bitmap)small.recycle();}
+  }
+  int distance(PhotoHash other){return Long.bitCount(bits^other.bits);}
+ }
+ static final class SimilarPair {final PhotoHash a,b;final int distance;SimilarPair(PhotoHash a,PhotoHash b,int d){this.a=a;this.b=b;distance=d;}}
+ void scanSimilarPhotos(){
+  if(busy||photos.isEmpty()){Toast.makeText(this,photos.isEmpty()?"Import photos first":"Finish current processing first",Toast.LENGTH_SHORT).show();return;}
+  ArrayList<String> source=new ArrayList<>(photos);busy=true;
+  status.setText("Finding visually similar photos…");
+  worker.execute(()->{ArrayList<PhotoHash> hashes=new ArrayList<>();ArrayList<SimilarPair> pairs=new ArrayList<>();int skipped=0,done=0;long matches=0;
+   try{
+    for(String u:source){Bitmap b=null;try{b=BitmapFactory.decodeFile(thumbFile(u).getPath());if(b==null)b=read(u,256);PhotoHash h=PhotoHash.from(u,b);if(h!=null)hashes.add(h);else skipped++;}catch(Exception e){skipped++;}finally{if(b!=null)b.recycle();}
+     int n=++done;if(n%20==0||n==source.size())runOnUiThread(()->status.setText("Comparing photo fingerprints · "+n+" / "+source.size()));
+    }
+    // Candidate review only; a close fingerprint is not proof of an identical original.
+    java.util.PriorityQueue<SimilarPair> best=new java.util.PriorityQueue<>(Comparator.comparingInt((SimilarPair p)->p.distance).reversed());
+    for(int i=0;i<hashes.size();i++){PhotoHash a=hashes.get(i);for(int j=0;j<i;j++){PhotoHash b=hashes.get(j);if(Math.abs(Math.log(a.aspect/b.aspect))>0.06)continue;int d=a.distance(b);if(d>5)continue;matches++;if(best.size()<500)best.add(new SimilarPair(a,b,d));else if(d<best.peek().distance){best.poll();best.add(new SimilarPair(a,b,d));}}}
+    pairs.addAll(best);pairs.sort(Comparator.comparingInt(p->p.distance));final int unavailable=skipped;final long total=matches;
+    runOnUiThread(()->{busy=false;showSimilarPhotos(pairs,total,unavailable,source.size());});
+   }catch(Exception e){runOnUiThread(()->{busy=false;status.setText("Similar photo scan failed; no photos changed");});}
+  });
+ }
+ void showSimilarPhotos(List<SimilarPair> pairs,long matches,int skipped,int scanned){
+  inside=true;nav("Collections");heading("Similar photo review");
+  body.addView(label(matches+" candidate pairs · "+(scanned-skipped)+" usable photos · "+skipped+" skipped. Review before taking action. No photos are deleted.",14,MUTED));
+  if(matches>pairs.size())body.addView(label("Showing "+pairs.size()+" closest pairs.",13,MUTED));
+  if(pairs.isEmpty()){body.addView(label("No close visual matches found.",16,FG));return;}
+  ListView list=new ListView(this);body.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+  list.setAdapter(new BaseAdapter(){public int getCount(){return pairs.size();}public Object getItem(int i){return pairs.get(i);}public long getItemId(int i){return i;}public View getView(int i,View old,android.view.ViewGroup parent){
+   SimilarPair pair=pairs.get(i);LinearLayout card=new LinearLayout(MainActivity.this);card.setOrientation(1);card.setPadding(dp(8),dp(8),dp(8),dp(8));card.addView(label("Pair "+(i+1)+" · fingerprint distance "+pair.distance+" / 63",14,FG));
+   LinearLayout strip=new LinearLayout(MainActivity.this);card.addView(strip);
+   for(String u:new String[]{pair.a.uri,pair.b.uri}){ImageView iv=new ImageView(MainActivity.this);iv.setScaleType(ImageView.ScaleType.FIT_CENTER);strip.addView(iv,new LinearLayout.LayoutParams(0,dp(140),1));bindPhoto(iv,u);}
+   return card;
+  }});
+  list.setOnItemClickListener((p,v,i,id)->{SimilarPair pair=pairs.get(i);showPhotosNamed("Review similar pair "+(i+1),Arrays.asList(pair.a.uri,pair.b.uri),true);});
  }
  String installedVersion(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "Unknown";}}
  void checkUpdates(){new AppUpdater(this).check();}
