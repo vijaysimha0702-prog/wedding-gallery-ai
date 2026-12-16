@@ -1,5 +1,6 @@
 plugins { id 'com.android.application' }
 def buildNumber = Math.max(2, (System.getenv('GITHUB_RUN_NUMBER') ?: '2').toInteger())
+def permanentKey = System.getenv('WEDDING_KEYSTORE_PATH')
 android {
  namespace 'com.wedding.gallery'
  compileSdk 35
@@ -9,11 +10,12 @@ android {
   targetSdk 34
   versionCode buildNumber
   versionName "2.0.${buildNumber}"
+  manifestPlaceholders = [galleryLabel: 'Wedding Gallery AI 2']
  }
  signingConfigs {
-  debug {
-   if (System.getenv('WEDDING_KEYSTORE_PATH')) {
-    storeFile file(System.getenv('WEDDING_KEYSTORE_PATH'))
+  permanent {
+   if (permanentKey) {
+    storeFile file(permanentKey)
     storePassword System.getenv('WEDDING_KEYSTORE_PASSWORD')
     keyAlias 'wedding'
     keyPassword System.getenv('WEDDING_KEYSTORE_PASSWORD')
@@ -22,13 +24,13 @@ android {
  }
  buildTypes {
   debug {
-   if (!System.getenv('WEDDING_KEYSTORE_PATH')) {
-    applicationIdSuffix '.test'
-    versionNameSuffix '-test'
-    manifestPlaceholders = [galleryLabel: 'Wedding Gallery AI 2 (Test)']
-   } else {
-    manifestPlaceholders = [galleryLabel: 'Wedding Gallery AI 2']
-   }
+   applicationIdSuffix '.test'
+   versionNameSuffix '-test'
+   manifestPlaceholders = [galleryLabel: 'Wedding Gallery AI 2 (Test)']
+  }
+  release {
+   if (permanentKey) signingConfig signingConfigs.permanent
+   minifyEnabled false
   }
  }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
