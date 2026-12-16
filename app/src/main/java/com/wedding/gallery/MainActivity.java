@@ -76,7 +76,7 @@ public class MainActivity extends Activity {
    drawerRow(android.R.drawable.ic_menu_save,"Offline previews",this::offlineSettings,true,false);drawerDivider();
    drawerRow(android.R.drawable.ic_menu_myplaces,"Face recognition",()->renderDrawer("Face recognition"),true,true);
    drawerRow(android.R.drawable.ic_menu_today,"Wedding events",()->renderDrawer("Wedding events"),true,true);
-   drawerRow(android.R.drawable.ic_menu_gallery,"Best photos (NIMA)",this::showNimaPage,false,false);
+   drawerRow(android.R.drawable.ic_menu_gallery,"Best photos (free quality)",this::showNimaPage,false,false);
    drawerRow(android.R.drawable.ic_menu_search,"Find similar photos",this::scanSimilarPhotos,false,false);
    drawerRow(android.R.drawable.ic_menu_search,"Find photos together",this::selectPeople,false,false);drawerDivider();
    drawerRow(android.R.drawable.ic_menu_save,"Backup & restore",()->renderDrawer("Backup & restore"),true,true);
@@ -84,14 +84,14 @@ public class MainActivity extends Activity {
    TextView footer=label("Version "+installedVersion(),13,MUTED);footer.setPadding(dp(16),dp(22),dp(12),dp(12));drawerContent.addView(footer);
   }else if(page.equals("Face recognition")){
    drawerRow(android.R.drawable.ic_menu_preferences,"Face scan quality",this::quality,false,false);
-   drawerRow(android.R.drawable.ic_menu_myplaces,"SCRFD / AdaFace review",this::showFaceModelPage,false,false);
+   drawerRow(android.R.drawable.ic_menu_myplaces,"Free face models",this::showFaceModelPage,false,false);
    drawerRow(android.R.drawable.ic_menu_rotate,"Train / rescan faces",this::confirmRebuild,false,false);
    drawerRow(android.R.drawable.ic_menu_sort_by_size,"Consolidate duplicates",this::autoCleanExisting,false,false);
    drawerRow(android.R.drawable.ic_menu_myplaces,"Review suggested merges",this::reviewMerges,false,false);
   }else if(page.equals("Wedding events")){
    drawerRow(android.R.drawable.ic_menu_gallery,"Wedding event albums",this::showEventAlbums,true,false);
    drawerRow(android.R.drawable.ic_menu_edit,"Train event classifier",this::showEventTraining,false,false);
-   drawerRow(android.R.drawable.ic_menu_search,"MobileCLIP2 event review",this::showMobileClipPage,false,false);
+   drawerRow(android.R.drawable.ic_menu_search,"SigLIP2 event review",this::showMobileClipPage,false,false);
    drawerRow(android.R.drawable.ic_menu_sort_by_size,"Classify wedding photos",this::startEventScan,false,false);
    drawerRow(android.R.drawable.ic_menu_rotate,"Reclassify all events",this::confirmEventReclassification,false,false);
   }else if(page.equals("Backup & restore")){
@@ -160,23 +160,19 @@ public class MainActivity extends Activity {
  }
 
  void showMobileClipPage(){
-  inside=true;nav("Albums");heading("MobileCLIP2 event review");LinearLayout content=scrollContent();
+  inside=true;nav("Albums");heading("SigLIP2 event review");LinearLayout content=scrollContent();
   boolean installed=MobileClipEvent.file(this).isFile();
-  content.addView(label(installed?"MobileCLIP2-S2 model installed":"MobileCLIP2-S2 model not installed",20,FG));
-  content.addView(label("Independent on-device vision model. Reuses selected event examples, compares held-out examples, and suggests categories for review. Existing event labels and face collections are not changed. The compatible model is about 143 MB.",14,MUTED));
-  action(content,"Get compatible ONNX model",()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(MobileClipEvent.SOURCE)));}catch(Exception e){Toast.makeText(this,"No browser available",Toast.LENGTH_SHORT).show();}},false);
-  action(content,installed?"Reinstall model":"Import downloaded model",()->{if(busy||preparingPreviews)return;new AlertDialog.Builder(this).setTitle("MobileCLIP2 model terms").setMessage("The model is distributed under Apple's Machine Learning Research Model License. Review and comply with the upstream terms before importing the exact S2 vision_model.onnx from the linked model page. The app checks the SHA-256 and performs a test inference.").setPositiveButton("Choose ONNX file",(d,w)->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivityForResult(i,47);}).setNegativeButton("Cancel",null).show();},false);
-  content.addView(label(YoloPerson.file(this).isFile()?"YOLOX-Nano outfit detection installed":"YOLOX-Nano outfit detection not installed",16,FG));
-  action(content,"Get YOLOX-Nano model",()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(YoloPerson.SOURCE)));}catch(Exception e){Toast.makeText(this,"No browser available",Toast.LENGTH_SHORT).show();}},false);
-  action(content,"Import YOLOX model",()->{if(busy||preparingPreviews)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivityForResult(i,48);},false);
-  if(YoloPerson.file(this).isFile())action(content,"Remove YOLOX model",()->{if(busy)return;new AlertDialog.Builder(this).setTitle("Remove optional outfit model?").setMessage("Only the YOLOX model is removed, not your photos or training.").setPositiveButton("Remove",(d,w)->{boolean ok=YoloPerson.file(this).delete();showMobileClipPage();if(!ok)Toast.makeText(this,"Could not remove model",Toast.LENGTH_SHORT).show();}).setNegativeButton("Cancel",null).show();},false);
+  content.addView(label(installed?"SigLIP2 model installed":"SigLIP2 model not installed",20,FG));
+  content.addView(label("Free Apache-2.0 vision encoder, about 95 MB. Download once, then run offline. Uses your selected event examples to suggest categories for review. Existing labels and collections stay unchanged.",14,MUTED));
+  action(content,installed?"Download again":"Download free model",()->{if(busy||preparingPreviews)return;busy=true;status.setText("Downloading SigLIP2 (95 MB)…");worker.execute(()->{try{MobileClipEvent.download(this);runOnUiThread(()->{busy=false;showMobileClipPage();status.setText("SigLIP2 checksum and inference test passed");});}catch(Exception|LinkageError|OutOfMemoryError e){runOnUiThread(()->{busy=false;showMobileClipPage();new AlertDialog.Builder(this).setTitle("Model not installed").setMessage(String.valueOf(e.getMessage())).setPositiveButton("OK",null).show();});}});},false);
+  action(content,"Import downloaded SigLIP2 ONNX",()->{if(busy||preparingPreviews)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivityForResult(i,47);},false);
   action(content,"Select event examples",this::showEventTraining,false);
-  if(installed){action(content,"Analyze event suggestions",this::scanMobileClipEvents,false);action(content,"Remove optional model",()->{if(busy)return;new AlertDialog.Builder(this).setTitle("Remove MobileCLIP2 model?").setMessage("Only the optional model file is removed. Your photos, selections and existing event training stay unchanged.").setPositiveButton("Remove",(d,w)->{boolean ok=MobileClipEvent.file(this).delete();showMobileClipPage();if(!ok)Toast.makeText(this,"Model could not be removed",Toast.LENGTH_SHORT).show();}).setNegativeButton("Cancel",null).show();},false);}
+  if(installed){action(content,"Analyze event suggestions",this::scanMobileClipEvents,false);action(content,"Remove offline model",()->{if(busy)return;new AlertDialog.Builder(this).setTitle("Remove SigLIP2 model?").setMessage("Only the model file is removed. Photos and training remain unchanged.").setPositiveButton("Remove",(d,w)->{MobileClipEvent.file(this).delete();showMobileClipPage();}).setNegativeButton("Cancel",null).show();},false);}
  }
  void installYoloPerson(Uri uri){if(busy||preparingPreviews)return;busy=true;status.setText("Checking YOLOX-Nano model…");worker.execute(()->{try{YoloPerson.install(this,uri);runOnUiThread(()->{busy=false;showMobileClipPage();status.setText("YOLOX model checksum and test passed");});}catch(Exception|LinkageError e){runOnUiThread(()->{busy=false;showMobileClipPage();new AlertDialog.Builder(this).setTitle("YOLOX model not installed").setMessage(String.valueOf(e.getMessage())).setPositiveButton("OK",null).show();});}});}
  void installMobileClip(Uri uri){
-  if(busy||preparingPreviews)return;busy=true;status.setText("Checking MobileCLIP2 model file…");
-  worker.execute(()->{try{MobileClipEvent.install(this,uri);runOnUiThread(()->{busy=false;showMobileClipPage();status.setText("MobileCLIP2 checksum and inference test passed");});}
+  if(busy||preparingPreviews)return;busy=true;status.setText("Checking SigLIP2 model file…");
+  worker.execute(()->{try{MobileClipEvent.install(this,uri);runOnUiThread(()->{busy=false;showMobileClipPage();status.setText("SigLIP2 checksum and inference test passed");});}
   catch(Exception|LinkageError e){runOnUiThread(()->{busy=false;showMobileClipPage();new AlertDialog.Builder(this).setTitle("Model not installed").setMessage(String.valueOf(e.getMessage())).setPositiveButton("OK",null).show();});}});
  }
  void scanMobileClipEvents(){
@@ -187,51 +183,60 @@ public class MainActivity extends Activity {
    for(String u:selection)if(!used.add(u)){Toast.makeText(this,"Remove photos selected for more than one event",Toast.LENGTH_LONG).show();return;}examples.put(category,selection);
   }
   ArrayList<String> candidates=new ArrayList<>();for(String u:photos)if(!used.contains(u)&&!confirmedEvents.contains(u))candidates.add(u);
-  busy=true;cancelled=false;paused=false;status.setText("Loading MobileCLIP2…");
-  inside=true;nav("Albums");heading("MobileCLIP2 processing");body.addView(label("Existing labels are safe. This scan only creates review suggestions.",14,MUTED));
+  busy=true;cancelled=false;paused=false;status.setText("Loading SigLIP2…");
+  inside=true;nav("Albums");heading("SigLIP2 processing");body.addView(label("Existing labels are safe. This scan only creates review suggestions.",14,MUTED));
   action(body,"Cancel scan",()->{cancelled=true;status.setText("Stopping after current photo…");},false);
   worker.execute(()->{
-   try(MobileClipEvent model=new MobileClipEvent(MobileClipEvent.file(this));YoloPerson person=YoloPerson.file(this).isFile()?new YoloPerson(YoloPerson.file(this)):null){
+   try(MobileClipEvent model=new MobileClipEvent(MobileClipEvent.file(this));YoloPerson person=null){
     ArrayList<MobileClipEvent.Sample> refs=new ArrayList<>();int failed=0,done=0;
     for(Map.Entry<String,List<String>> entry:examples.entrySet()){
      int count=0;for(String u:entry.getValue()){if(cancelled)throw new IOException("Cancelled");Bitmap b=null;try{b=read(u,640);refs.add(new MobileClipEvent.Sample(u,entry.getKey(),person==null?model.features(b):person.eventFeatures(b,model)));count++;}catch(Exception e){failed++;}finally{if(b!=null)b.recycle();}
-      int n=++done;runOnUiThread(()->status.setText("MobileCLIP2 examples · "+n+" / "+used.size()));
+      int n=++done;runOnUiThread(()->status.setText("SigLIP2 examples · "+n+" / "+used.size()));
      }if(count<4)throw new IOException("Need four readable examples for "+entry.getKey());
     }
     int correct=0,accepted=0;for(MobileClipEvent.Sample s:refs){String prediction=MobileClipEvent.predict(s.vector,refs,s.uri);if(!EventRules.UNKNOWN.equals(prediction))accepted++;if(s.category.equals(prediction))correct++;}
     Map<String,ArrayList<String>> suggestions=new LinkedHashMap<>();for(String category:EventRules.CATEGORIES)suggestions.put(category,new ArrayList<>());
     done=0;for(String u:candidates){if(cancelled)throw new IOException("Cancelled");Bitmap b=null;try{b=read(u,640);String result=MobileClipEvent.predict(person==null?model.features(b):person.eventFeatures(b,model),refs,"");suggestions.computeIfAbsent(result,k->new ArrayList<>()).add(u);}catch(Exception e){failed++;}finally{if(b!=null)b.recycle();}
-     int n=++done;if(n%5==0||n==candidates.size())runOnUiThread(()->status.setText("MobileCLIP2 event scan · "+n+" / "+candidates.size()));
+     int n=++done;if(n%5==0||n==candidates.size())runOnUiThread(()->status.setText("SigLIP2 event scan · "+n+" / "+candidates.size()));
     }
     final int ok=correct,conf=accepted,skipped=failed,total=refs.size();
     runOnUiThread(()->{busy=false;cancelled=false;showMobileClipResults(suggestions,ok,conf,total,skipped,person!=null);});
-   }catch(Exception|LinkageError e){runOnUiThread(()->{busy=false;cancelled=false;showMobileClipPage();status.setText("MobileCLIP2 stopped: "+String.valueOf(e.getMessage()));});}
+   }catch(Exception|LinkageError e){runOnUiThread(()->{busy=false;cancelled=false;showMobileClipPage();status.setText("SigLIP2 stopped: "+String.valueOf(e.getMessage()));});}
   });
  }
  void showMobileClipResults(Map<String,ArrayList<String>> results,int correct,int accepted,int total,int skipped,boolean outfits){
-  inside=true;nav("Albums");heading("MobileCLIP2 suggestions");LinearLayout content=scrollContent();
-  content.addView(label(outfits?"MobileCLIP2 + YOLOX person-crop outfit features":"MobileCLIP2 scene features",14,FG));
+  inside=true;nav("Albums");heading("SigLIP2 suggestions");LinearLayout content=scrollContent();
+  content.addView(label(outfits?"SigLIP2 + YOLOX person-crop outfit features":"SigLIP2 scene features",14,FG));
   content.addView(label("Leave-one-out sample check: "+correct+" / "+total+" correct · "+accepted+" accepted · "+skipped+" unreadable",16,FG));
   content.addView(label("This is a check on your selected examples, not independent accuracy. Closely related photos can inflate results. Predictions are review-only and do not replace existing labels.",14,MUTED));
   for(Map.Entry<String,ArrayList<String>> e:results.entrySet()){
    String category=e.getKey();ArrayList<String> list=e.getValue();LinearLayout card=detailCard(content);
-   detailRow(card,EventRules.UNKNOWN.equals(category)?"Needs review":category,list.size()+" suggested photos","View ›",()->showPhotosNamed(category+" · MobileCLIP2 review",list,true));
+   detailRow(card,EventRules.UNKNOWN.equals(category)?"Needs review":category,list.size()+" suggested photos","View ›",()->showPhotosNamed(category+" · SigLIP2 review",list,true));
   }
   action(content,"Back to model settings",this::showMobileClipPage,false);
  }
 
  void showNimaPage(){
-  inside=true;nav("Albums");heading("Best photos · NIMA");LinearLayout content=scrollContent();
-  boolean aesthetic=NimaQuality.file(this,false).isFile(),technical=NimaQuality.file(this,true).isFile();
-  content.addView(label("Aesthetic model: "+(aesthetic?"Installed":"Not installed")+"\nTechnical model: "+(technical?"Installed":"Not installed"),16,FG));
-  content.addView(label("Rank photos for review using on-device aesthetic and technical scores. Scores are subjective suggestions, not proof a photo is good or bad. No photos or event labels are changed.",14,MUTED));
-  action(content,"Get NIMA model files",()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(NimaQuality.SOURCE)));}catch(Exception e){Toast.makeText(this,"No browser available",Toast.LENGTH_SHORT).show();}},false);
-  action(content,"Import NIMA model",()->{if(busy||preparingPreviews)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivityForResult(i,49);},false);
-  if(aesthetic||technical){
-   action(content,"Rank all photos",()->scanNimaPhotos(new ArrayList<>(photos)),false);
-   action(content,"Rank photos by event",()->{String[] categories=Arrays.copyOf(EventRules.CATEGORIES,4);new AlertDialog.Builder(this).setTitle("Choose event").setItems(categories,(d,i)->scanNimaPhotos(new ArrayList<>(eventPhotos(photos,categories[i])))).show();},false);
-   action(content,"Remove NIMA models",()->{if(busy)return;new AlertDialog.Builder(this).setTitle("Remove optional NIMA models?").setMessage("Your photos and collections stay unchanged.").setPositiveButton("Remove",(d,w)->{NimaQuality.file(this,false).delete();NimaQuality.file(this,true).delete();showNimaPage();}).setNegativeButton("Cancel",null).show();},false);
-  }
+  inside=true;nav("Albums");heading("Best photos · free quality review");LinearLayout content=scrollContent();
+  content.addView(label("Ranks photos using sharpness and exposure heuristics on this device. No model download or paid service. Scores are not aesthetic judgments.",14,MUTED));
+  action(content,"Rank all photos",()->scanFreeQuality(new ArrayList<>(photos)),false);
+  action(content,"Rank photos by event",()->{String[] categories=Arrays.copyOf(EventRules.CATEGORIES,4);new AlertDialog.Builder(this).setTitle("Choose event").setItems(categories,(d,i)->scanFreeQuality(new ArrayList<>(eventPhotos(photos,categories[i])))).show();},false);
+ }
+ static double freeQuality(Bitmap photo){
+  Bitmap b=Bitmap.createScaledBitmap(photo,256,256,true);
+  try{int w=256,h=256;int[] pixels=new int[w*h];b.getPixels(pixels,0,w,0,0,w,h);double[] gray=new double[pixels.length];double clipped=0;
+   for(int i=0;i<pixels.length;i++){int p=pixels[i];double v=.299*Color.red(p)+.587*Color.green(p)+.114*Color.blue(p);gray[i]=v;if(v<8||v>247)clipped++;}
+   double sum=0,sq=0;int n=0;for(int y=1;y<h-1;y++)for(int x=1;x<w-1;x++){int i=y*w+x;double v=4*gray[i]-gray[i-1]-gray[i+1]-gray[i-w]-gray[i+w];sum+=v;sq+=v*v;n++;}
+   double variance=Math.max(0,sq/n-Math.pow(sum/n,2));double sharp=Math.min(1,Math.log1p(variance)/Math.log1p(1200));double exposure=Math.max(0,1-clipped/pixels.length);return 10*(.75*sharp+.25*exposure);
+  }finally{if(b!=photo)b.recycle();}
+ }
+ void scanFreeQuality(List<String> source){
+  if(busy||preparingPreviews||source.isEmpty()){Toast.makeText(this,"No photos to rank, or another task is active",Toast.LENGTH_SHORT).show();return;}
+  busy=true;cancelled=false;inside=true;nav("Albums");heading("Free photo quality ranking");action(body,"Cancel ranking",()->{cancelled=true;},false);
+  worker.execute(()->{ArrayList<NimaResult> scores=new ArrayList<>();int failed=0,done=0;
+   for(String uri:source){if(cancelled)break;Bitmap b=null;try{b=read(uri,640);scores.add(new NimaResult(uri,freeQuality(b)));}catch(Exception e){failed++;}finally{if(b!=null)b.recycle();}int n=++done;if(n%5==0||n==source.size())runOnUiThread(()->status.setText("Quality review · "+n+" / "+source.size()));}
+   scores.sort((a,b)->Double.compare(b.score,a.score));final int skipped=failed;final boolean partial=cancelled;runOnUiThread(()->{busy=false;cancelled=false;showNimaResults(scores,skipped,partial,false,true);});
+  });
  }
  void installNima(Uri uri){if(busy||preparingPreviews)return;busy=true;status.setText("Checking NIMA model…");worker.execute(()->{try{NimaQuality.install(this,uri);runOnUiThread(()->{busy=false;showNimaPage();status.setText("NIMA checksum and inference test passed");});}catch(Exception|LinkageError e){runOnUiThread(()->{busy=false;showNimaPage();new AlertDialog.Builder(this).setTitle("NIMA model not installed").setMessage(String.valueOf(e.getMessage())).setPositiveButton("OK",null).show();});}});}
  static final class NimaResult {final String uri;final double score;NimaResult(String uri,double score){this.uri=uri;this.score=score;}}
@@ -255,25 +260,17 @@ public class MainActivity extends Activity {
   inside=true;nav("Albums");heading("Best photo ranking");body.addView(label(scores.size()+" photos ranked · "+skipped+" unreadable"+(partial?" · Partial scan":""),15,FG));
   body.addView(label(hasA&&hasT?"Combined score: 65% aesthetic + 35% technical":hasA?"Aesthetic score only":"Technical quality score only",13,MUTED));
   ArrayList<String> ordered=new ArrayList<>();for(NimaResult s:scores)ordered.add(s.uri);
-  action(body,"View top "+Math.min(30,ordered.size())+" photos",()->showPhotosNamed("Top NIMA photos",ordered.subList(0,Math.min(30,ordered.size())),true),false);
+  action(body,"View top "+Math.min(30,ordered.size())+" photos",()->showPhotosNamed("Top quality photos",ordered.subList(0,Math.min(30,ordered.size())),true),false);
   ListView list=new ListView(this);body.addView(list,new LinearLayout.LayoutParams(-1,0,1));list.setAdapter(new BaseAdapter(){public int getCount(){return scores.size();}public Object getItem(int i){return scores.get(i);}public long getItemId(int i){return i;}public View getView(int i,View old,android.view.ViewGroup parent){
    NimaResult s=scores.get(i);LinearLayout row=new LinearLayout(MainActivity.this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(8),dp(6),dp(8),dp(6));ImageView image=new ImageView(MainActivity.this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);row.addView(image,new LinearLayout.LayoutParams(dp(90),dp(90)));bindPhoto(image,s.uri);TextView value=label(String.format(Locale.ROOT,"#%d   %.2f / 10",i+1,s.score),17,FG);value.setPadding(dp(16),0,0,0);row.addView(value);return row;
   }});list.setOnItemClickListener((p,v,i,id)->showPhotosNamed("Rank "+(i+1),Collections.singletonList(scores.get(i).uri),true));
  }
 
  void showFaceModelPage(){
-  inside=true;nav("Albums");heading("Advanced face model review");LinearLayout content=scrollContent();
-  boolean scrfd=FaceModelReview.file(this,false).isFile(),ada=FaceModelReview.file(this,true).isFile();
-  content.addView(label("SCRFD-10G: "+(scrfd?"Installed":"Not installed")+"\nAdaFace IR-101: "+(ada?"Installed":"Not installed"),16,FG));
-  content.addView(label("Optional engines for testing. Existing YuNet/SFace groups and stored face embeddings remain separate. Use these model files only when you have permission under their upstream terms. Public pretrained weights are restricted to non-commercial research; commercial use requires appropriate licenses.",14,MUTED));
-  for(boolean recognition:new boolean[]{false,true}){
-   String name=recognition?"AdaFace IR-101":"SCRFD-10G";String source=recognition?FaceModelReview.ADA_SOURCE:FaceModelReview.SCRFD_SOURCE;
-   action(content,"View "+name+" model source",()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(source)));}catch(Exception e){Toast.makeText(this,"No browser available",Toast.LENGTH_SHORT).show();}},false);
-   action(content,"Import licensed "+name,()->{if(busy||preparingPreviews)return;new AlertDialog.Builder(this).setTitle("Confirm model usage rights").setMessage("Only import if you have rights to use this specific model for your intended purpose. It is not bundled in the APK. The exact checksum and model input/output are tested before installation.").setPositiveButton("I have usage rights — choose file",(d,w)->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivityForResult(i,recognition?51:50);}).setNegativeButton("Cancel",null).show();},false);
-   if(FaceModelReview.file(this,recognition).isFile())action(content,"Remove "+name,()->{if(busy)return;new AlertDialog.Builder(this).setTitle("Remove optional model?").setMessage("Existing collections, names, face embeddings and photos will not be changed.").setPositiveButton("Remove",(d,w)->{boolean ok=FaceModelReview.file(this,recognition).delete();showFaceModelPage();if(!ok)Toast.makeText(this,"Model could not be removed",Toast.LENGTH_SHORT).show();}).setNegativeButton("Cancel",null).show();},false);
-  }
-  if(scrfd)action(content,"Review SCRFD face detection",this::scanScrfdReview,false);
-  if(scrfd&&ada)action(content,"Find matching faces with AdaFace",this::chooseAdaReference,false);
+  inside=true;nav("Albums");heading("Free face models");LinearLayout content=scrollContent();
+  content.addView(label("YuNet · face detection\nSFace · face recognition",20,FG));
+  content.addView(label("Uses the existing on-device engines and saved embeddings. Restricted optional face models are disabled to respect the free-model-only policy.",14,MUTED));
+  action(content,"Face scan quality",this::quality,false);
  }
  void installOptionalFaceModel(Uri uri,boolean recognition){
   if(busy||preparingPreviews)return;busy=true;status.setText("Checking optional face model…");
@@ -344,7 +341,7 @@ public class MainActivity extends Activity {
 
  void pick(boolean folder){Intent i=new Intent(folder?Intent.ACTION_OPEN_DOCUMENT_TREE:Intent.ACTION_OPEN_DOCUMENT);if(!folder){i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);}i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);startActivityForResult(i,folder?2:1);}
  void keep(Uri u,Intent d){try{getContentResolver().takePersistableUriPermission(u,d.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}}
- @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r==50||r==51){if(c==RESULT_OK&&d!=null&&d.getData()!=null)installOptionalFaceModel(d.getData(),r==51);return;}if(r==49){if(c==RESULT_OK&&d!=null&&d.getData()!=null)installNima(d.getData());return;}if(r==48){if(c==RESULT_OK&&d!=null&&d.getData()!=null)installYoloPerson(d.getData());return;}if(r==47){if(c==RESULT_OK&&d!=null&&d.getData()!=null)installMobileClip(d.getData());return;}if(r==46){ArrayList<String> pending=new ArrayList<>(pendingOriginalDownloads);pendingOriginalDownloads.clear();if(c==RESULT_OK&&d!=null&&d.getData()!=null&&!pending.isEmpty())downloadOriginals(pending,d.getData());return;}if(c!=RESULT_OK||d==null)return;if(r==45){Uri tree=d.getData();if(tree!=null){try{getContentResolver().takePersistableUriPermission(tree,d.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION));getPreferences(0).edit().putString("backupTree",tree.toString()).apply();busy=true;worker.execute(()->{try{automaticBackup();finishScan("Automatic backup destination saved");}catch(Exception e){finishScan("Backup failed: "+e.getMessage());}});}catch(Exception e){Toast.makeText(this,"Backup folder permission unavailable",Toast.LENGTH_LONG).show();}}return;}if(r==44){ArrayList<String> selected=new ArrayList<>();if(d.getClipData()!=null){for(int j=0;j<d.getClipData().getItemCount();j++){Uri u=d.getClipData().getItemAt(j).getUri();keep(u,d);selected.add(u.toString());}}else if(d.getData()!=null){keep(d.getData(),d);selected.add(d.getData().toString());}busy=true;worker.execute(()->reconnect(selected));return;}if(r==43){if(d.getData()!=null)exportSavedBackup(d.getData());return;}if(r==41||r==42){if(d.getData()!=null)runBackup(d.getData(),r==41);return;}ArrayList<String> list=new ArrayList<>();if(r==2&&d.getData()!=null){keep(d.getData(),d);DocumentFile f=DocumentFile.fromTreeUri(this,d.getData());busy=true;startScanService();status.setText("Reading folder…");worker.execute(()->{try{walk(f,list);scan(list);}catch(Exception e){finishScan("Folder error: "+e.getMessage());}});return;}if(d.getClipData()!=null){for(int j=0;j<d.getClipData().getItemCount();j++){Uri u=d.getClipData().getItemAt(j).getUri();keep(u,d);list.add(u.toString());}}else if(d.getData()!=null){keep(d.getData(),d);list.add(d.getData().toString());}busy=true;startScanService();status.setText("Preparing scan…");worker.execute(()->scan(list));}
+ @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r==48||r==49||r==50||r==51)return;if(r==47){if(c==RESULT_OK&&d!=null&&d.getData()!=null)installMobileClip(d.getData());return;}if(r==46){ArrayList<String> pending=new ArrayList<>(pendingOriginalDownloads);pendingOriginalDownloads.clear();if(c==RESULT_OK&&d!=null&&d.getData()!=null&&!pending.isEmpty())downloadOriginals(pending,d.getData());return;}if(c!=RESULT_OK||d==null)return;if(r==45){Uri tree=d.getData();if(tree!=null){try{getContentResolver().takePersistableUriPermission(tree,d.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION));getPreferences(0).edit().putString("backupTree",tree.toString()).apply();busy=true;worker.execute(()->{try{automaticBackup();finishScan("Automatic backup destination saved");}catch(Exception e){finishScan("Backup failed: "+e.getMessage());}});}catch(Exception e){Toast.makeText(this,"Backup folder permission unavailable",Toast.LENGTH_LONG).show();}}return;}if(r==44){ArrayList<String> selected=new ArrayList<>();if(d.getClipData()!=null){for(int j=0;j<d.getClipData().getItemCount();j++){Uri u=d.getClipData().getItemAt(j).getUri();keep(u,d);selected.add(u.toString());}}else if(d.getData()!=null){keep(d.getData(),d);selected.add(d.getData().toString());}busy=true;worker.execute(()->reconnect(selected));return;}if(r==43){if(d.getData()!=null)exportSavedBackup(d.getData());return;}if(r==41||r==42){if(d.getData()!=null)runBackup(d.getData(),r==41);return;}ArrayList<String> list=new ArrayList<>();if(r==2&&d.getData()!=null){keep(d.getData(),d);DocumentFile f=DocumentFile.fromTreeUri(this,d.getData());busy=true;startScanService();status.setText("Reading folder…");worker.execute(()->{try{walk(f,list);scan(list);}catch(Exception e){finishScan("Folder error: "+e.getMessage());}});return;}if(d.getClipData()!=null){for(int j=0;j<d.getClipData().getItemCount();j++){Uri u=d.getClipData().getItemAt(j).getUri();keep(u,d);list.add(u.toString());}}else if(d.getData()!=null){keep(d.getData(),d);list.add(d.getData().toString());}busy=true;startScanService();status.setText("Preparing scan…");worker.execute(()->scan(list));}
  void pickReconnect(){if(busy||preparingPreviews)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);startActivityForResult(i,44);}
  String stablePhotoId(String value){try{Uri u=Uri.parse(value);return u.getAuthority()+":"+android.provider.DocumentsContract.getDocumentId(u);}catch(Exception e){return value;}}
  boolean accessible(String value){try(InputStream in=getContentResolver().openInputStream(Uri.parse(value))){return in!=null;}catch(Exception e){return false;}}
