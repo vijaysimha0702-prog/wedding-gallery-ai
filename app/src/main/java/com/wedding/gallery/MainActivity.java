@@ -163,8 +163,9 @@ public class MainActivity extends Activity {
       // Unreadable originals remain pending for a later retry; do not block each worker with repeated Drive reads.
       try{bitmap=read(uri,640);}catch(Exception e){return new EventResult(uri,null,true);}
       if(bitmap==null)return new EventResult(uri,null,true);
+      EventTraining trained=eventTraining;if(trained.ready())return new EventResult(uri,trained.predict(bitmap),false);
       EventClassifier classifier=local.get();if(classifier==null){classifier=new EventClassifier();local.set(classifier);classifiers.add(classifier);}
-      String learned=eventTraining.predict(bitmap);return new EventResult(uri,eventTraining.ready()?learned:classifier.classify(bitmap),false);
+      return new EventResult(uri,classifier.classify(bitmap),false);
      }catch(Exception e){return new EventResult(uri,null,false);}finally{if(bitmap!=null)bitmap.recycle();}});
      inFlight++;
     }
