@@ -4,11 +4,11 @@ android {
  namespace 'com.wedding.gallery'
  compileSdk 35
  defaultConfig {
-  applicationId 'com.wedding.gallery'
+  applicationId 'com.wedding.gallery.v2'
   minSdk 28
   targetSdk 34
   versionCode buildNumber
-  versionName "0.3.${buildNumber}"
+  versionName "2.0.${buildNumber}"
  }
  signingConfigs {
   debug {
@@ -17,6 +17,17 @@ android {
     storePassword System.getenv('WEDDING_KEYSTORE_PASSWORD')
     keyAlias 'wedding'
     keyPassword System.getenv('WEDDING_KEYSTORE_PASSWORD')
+   }
+  }
+ }
+ buildTypes {
+  debug {
+   if (!System.getenv('WEDDING_KEYSTORE_PATH')) {
+    applicationIdSuffix '.test'
+    versionNameSuffix '-test'
+    manifestPlaceholders = [galleryLabel: 'Wedding Gallery AI 2 (Test)']
+   } else {
+    manifestPlaceholders = [galleryLabel: 'Wedding Gallery AI 2']
    }
   }
  }
