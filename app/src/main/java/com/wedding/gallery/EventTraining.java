@@ -4,7 +4,7 @@ import android.graphics.Color;
 import java.util.*;
 import org.json.*;
 final class EventTraining {
- static final int DIM=90, MAX=24;
+ static final int DIM=90, MAX=48;
  final Map<String,List<float[]>> references=new LinkedHashMap<>();
  final Map<String,List<float[]>> visualReferences=new LinkedHashMap<>();
  static float[] features(Bitmap b){
