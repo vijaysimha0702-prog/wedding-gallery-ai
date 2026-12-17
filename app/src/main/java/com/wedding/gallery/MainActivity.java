@@ -480,13 +480,13 @@ public class MainActivity extends Activity {
    try{
     EventTraining next=EventTraining.parse(before.json());
     List<float[]> neural=next.visualReferences.computeIfAbsent(category,k->new ArrayList<>()),colors=next.references.computeIfAbsent(category,k->new ArrayList<>());
-    ArrayList<String> learned=new ArrayList<>();int neuralCount=0,readFailures=0;String firstIssue="";EventVisual encoder=null;
+    ArrayList<String> learned=new ArrayList<>();List<float[]> freshVisual=new ArrayList<>(),freshColor=new ArrayList<>();int neuralCount=0,readFailures=0;String firstIssue="";EventVisual encoder=null;
     try{encoder=new EventVisual(this);}catch(Exception|LinkageError e){firstIssue="Encoder initialization: "+e.getClass().getSimpleName();}
     try(EventVisual model=encoder){
      int done=0;for(String u:selected){Bitmap b=null;try{
       b=readEventInput(u,true);if(b==null)throw new IOException("No image data");
-      float[] color=EventTraining.features(b);VJSampleBank.add(colors,color,false);learned.add(u);
-      if(model!=null)try{float[] vector=model.features(b);if(!neural.isEmpty()&&vector.length!=neural.get(0).length)throw new IllegalStateException("Incompatible embedding dimension");VJSampleBank.add(neural,vector,true);neuralCount++;}catch(Exception|LinkageError e){if(firstIssue.isEmpty())firstIssue="Neural encoding: "+e.getClass().getSimpleName();}
+      float[] color=EventTraining.features(b);VJSampleBank.add(colors,color,false);VJSampleBank.add(freshColor,color,false);learned.add(u);
+      if(model!=null)try{float[] vector=model.features(b);if(!neural.isEmpty()&&vector.length!=neural.get(0).length)throw new IllegalStateException("Incompatible embedding dimension");VJSampleBank.add(neural,vector,true);VJSampleBank.add(freshVisual,vector,true);neuralCount++;}catch(Exception|LinkageError e){if(firstIssue.isEmpty())firstIssue="Neural encoding: "+e.getClass().getSimpleName();}
      }catch(Exception|LinkageError e){readFailures++;if(firstIssue.isEmpty())firstIssue="Image reading or colour features: "+e.getClass().getSimpleName();}
      finally{if(b!=null&&!b.isRecycled())b.recycle();int progress=++done;if(progress%5==0||progress==selected.size())runOnUiThread(()->status.setText("Teaching VJ AI · "+progress+" / "+selected.size()));}}
     }
@@ -494,9 +494,49 @@ public class MainActivity extends Activity {
     // Refit the classifier on the full reference bank, including previous samples.
     VJModel trained=VJModel.train(next.visualReferences);
     automaticBackup();eventTraining=next;for(String u:learned){events.put(u,category);confirmedEvents.add(u);}writeState(galleryState());
-    final boolean ready=trained.categoryCount()>=2||next.ready();final int encoded=neuralCount,failed=readFailures;final String issue=firstIssue;
-    runOnUiThread(()->{busy=false;Set<String> drafts=savedEventSampleSelection(category);drafts.addAll(learned);saveEventSampleSelection(category,drafts);refreshed.run();String message=learned.size()+" labelled sample(s) saved for "+category+". Neural features: "+encoded+"; colour-only fallback: "+(learned.size()-encoded)+"; unreadable: "+failed+". "+(issue.isEmpty()?"":issue+". ")+(ready?"Retry remaining Unclassified photos with the updated model?":"Select at least three samples for each of two events to activate VJ AI.");new AlertDialog.Builder(this).setTitle("VJ AI training saved").setMessage(message).setPositiveButton(ready?"Retry now":"OK",(d,i)->{if(ready)retryVjUnclassified();}).setNegativeButton(ready?"Later":"Close",null).show();});
+    final int encoded=neuralCount,failed=readFailures;final String issue=firstIssue;
+    runOnUiThread(()->{busy=false;Set<String> drafts=savedEventSampleSelection(category);drafts.addAll(learned);saveEventSampleSelection(category,drafts);startVjMatchScan(category,freshVisual,freshColor,learned.size(),encoded,failed,issue,refreshed);});
    }catch(Exception|LinkageError e){eventTraining=before;events.clear();events.putAll(oldEvents);confirmedEvents.clear();confirmedEvents.addAll(oldConfirmed);runOnUiThread(()->{busy=false;refreshed.run();new AlertDialog.Builder(this).setTitle("VJ AI training failed").setMessage(String.valueOf(e.getMessage())).setPositiveButton("OK",null).show();});}
+  });
+ }
+ // A focused scan searches the whole remaining Unclassified album using the
+ // just-taught examples. It does not require multiple event classes to be trained.
+ void startVjMatchScan(String category,List<float[]> anchors,List<float[]> colors,int learned,int encoded,int failed,String issue,Runnable refreshed){
+  if(busy||preparingPreviews)return;
+  final ArrayList<String> candidates=new ArrayList<>();for(String u:photos)if(!confirmedEvents.contains(u)&&EventRules.UNKNOWN.equals(eventOf(u)))candidates.add(u);
+  busy=true;paused=false;cancelled=false;categorizing=true;startScanService();status.setText("VJ AI · searching for "+category+" matches");
+  worker.execute(()->{
+   ArrayList<String> review=new ArrayList<>();int analyzed=0,matched=0,unreadable=0,neuralErrors=0;String failure=null;
+   EventVisual encoder=null;try{
+    if(!anchors.isEmpty())try{encoder=new EventVisual(this);}catch(Exception|LinkageError e){neuralErrors++;}
+    try(EventVisual model=encoder){
+     for(String u:candidates){
+      while(paused&&!cancelled)Thread.sleep(150);
+      if(cancelled)break;Bitmap b=null;try{
+       b=readEventInput(u,true);if(b==null)throw new IOException("No image data");
+       float[] color=EventTraining.features(b),visual=null;
+       if(model!=null)try{visual=model.features(b);}catch(Exception|LinkageError e){neuralErrors++;}
+       int decision=VJTargetMatch.evaluate(category,visual,color,anchors,colors,eventTraining.visualReferences,eventTraining.references);
+       if(decision==VJTargetMatch.STRONG){events.put(u,category);matched++;}
+       else if(decision==VJTargetMatch.REVIEW)review.add(u);
+      }catch(Exception|LinkageError e){unreadable++;}
+      finally{if(b!=null&&!b.isRecycled())b.recycle();}
+      analyzed++;if(analyzed%25==0)writeState(galleryState());
+      if(analyzed%5==0||analyzed==candidates.size()){String msg="VJ AI · "+category+" · "+analyzed+" / "+candidates.size()+" checked · "+matched+" new matches · "+review.size()+" to review";ScanService.progress(msg,analyzed,candidates.size());runOnUiThread(()->status.setText(msg));}
+     }
+    }
+    writeState(galleryState());
+   }catch(Exception|LinkageError e){failure=e.getClass().getSimpleName();}
+   finally{categorizing=false;paused=false;cancelled=false;}
+   final int checked=analyzed,found=matched,unread=unreadable,errors=neuralErrors;final String problem=failure;
+   String summary="VJ AI: "+found+" additional "+category+" matches · "+checked+" checked";
+   ScanService.finish(summary);
+   runOnUiThread(()->{busy=false;refreshed.run();status.setText(summary);
+    String detail="Teaching photos saved: "+learned+" (neural: "+encoded+", colour-only: "+(learned-encoded)+")\\nOther photos checked: "+checked+" / "+candidates.size()+"\\nAdditional photos classified: "+found+"\\nPossible matches to review: "+review.size()+"\\nUnreadable: "+unread+"; neural errors: "+errors+"; training failures: "+failed+(issue.isEmpty()?"":"\\n"+issue)+(problem==null?"":"\\nScan stopped: "+problem);
+    AlertDialog.Builder report=new AlertDialog.Builder(this).setTitle("VJ AI · "+category+" results").setMessage(detail).setPositiveButton("OK",null);
+    if(!review.isEmpty())report.setNeutralButton("Review matches",(d,i)->showPhotosNamed(category+" · suggested matches",review,true));
+    report.show();
+   });
   });
  }
  void retryVjUnclassified(){if(busy||preparingPreviews||photos.isEmpty())return;getPreferences(0).edit().putInt("eventClassifierRevision",2).apply();startEventScan();}
