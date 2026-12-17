@@ -442,7 +442,7 @@ public class MainActivity extends Activity {
  boolean hasPendingEvents(){for(String u:photos)if(eventNeedsAnalysis(u))return true;return false;}
  String eventOf(String uri){return events.getOrDefault(uri,EventRules.UNKNOWN);}
  List<String> eventPhotos(Collection<String> list,String category){ArrayList<String> matching=new ArrayList<>();for(String u:list)if(category.equals(eventOf(u)))matching.add(u);return matching;}
- void showEventAlbums(){inside=true;nav("Albums");heading("Wedding events");body.addView(label("Visual categories · uncertain or not yet analyzed photos stay Unclassified.",13,MUTED));for(String category:EventRules.CATEGORIES){List<String> list=eventPhotos(photos,category);action(body,category+" · "+list.size()+" photos",()->showEventCollection(category),false);}action(body,"Train event classifier",this::showEventTraining,false);action(body,"Analyze pending photos",this::startEventScan,false);action(body,"Reclassify all events",this::confirmEventReclassification,false);}
+ void showEventAlbums(){inside=true;nav("Albums");heading("Wedding events");body.addView(label("Visual categories · uncertain or not yet analyzed photos stay Unclassified.",13,MUTED));for(String category:EventRules.CATEGORIES){List<String> list=eventPhotos(photos,category);action(body,category+" · "+list.size()+" photos",()->showEventCollection(category),false);}action(body,"Train event classifier",this::showEventTraining,false);action(body,"Find similar photos",this::chooseVjRescan,false);action(body,"Review VJ AI suggestions",this::showVjSuggestions,false);action(body,"Analyze pending photos",this::startEventScan,false);action(body,"Reclassify all events",this::confirmEventReclassification,false);}
  void showEventTraining(){inside=true;nav("Albums");heading("VJ AI training");LinearLayout content=scrollContent();TextView introduction=label("Teach VJ AI",22,FG);introduction.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));content.addView(introduction);TextView instructions=label("Select 3 or more representative photos for each event. No photo selection limit. VJ AI keeps diverse examples for fast mobile learning.",14,MUTED);instructions.setPadding(0,dp(8),0,dp(12));content.addView(instructions);int trained=0;LinearLayout card=detailCard(content);for(int i=0;i<4;i++){String category=EventRules.CATEGORIES[i];int n=eventTraining.visualReferences.getOrDefault(category,Collections.emptyList()).size();int legacy=eventTraining.references.getOrDefault(category,Collections.emptyList()).size();if(n>=3||legacy>=3)trained++;int chosen=savedEventSampleSelection(category).size();String summary=n>=3?n+" active visual examples":legacy>0?legacy+" previous samples available":"Choose representative photos";if(chosen>0)summary+=" · "+chosen+" selected";detailRow(card,category,summary,chosen>0||n>=3?"Edit ›":"Select ›",()->selectEventSamples(category));}TextView progress=label(trained+" of 4 events trained",14,ACCENT);progress.setPadding(dp(2),dp(10),0,dp(8));content.addView(progress);ProgressBar meter=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);meter.setMax(4);meter.setProgress(trained);content.addView(meter,new LinearLayout.LayoutParams(-1,dp(8)));TextView note=label((eventTraining.visualReady()||eventTraining.ready())?"Trained model ready. Uncertain matches stay Unclassified.":"Train at least two events to activate visual matching.",13,MUTED);note.setPadding(0,dp(12),0,dp(8));content.addView(note);LinearLayout options=detailCard(content);detailRow(options,"Learn from confirmed photos","Reuse your manually confirmed event photos",null,this::upgradeVisualTraining);detailRow(options,"Retry Unclassified","Keep all existing event labels and recheck uncertain photos",null,this::retryVjUnclassified);TextView apply=label("Train VJ AI & retry Unclassified",15,0xff17233f);apply.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));apply.setGravity(Gravity.CENTER);apply.setPadding(dp(12),dp(16),dp(12),dp(16));apply.setBackground(pressBackground(ACCENT,24));content.addView(apply,new LinearLayout.LayoutParams(-1,-2));apply.setOnClickListener(v->{if(busy||preparingPreviews)return;Map<String,List<String>> batch=new LinkedHashMap<>();for(int i=0;i<4;i++){String category=EventRules.CATEGORIES[i];Set<String> selected=savedEventSampleSelection(category);if(selected.size()>=3)batch.put(category,new ArrayList<>(selected));}int eligible=0;for(int i=0;i<4;i++){String category=EventRules.CATEGORIES[i];if(batch.containsKey(category)||eventTraining.visualReferences.getOrDefault(category,Collections.emptyList()).size()>=3||eventTraining.references.getOrDefault(category,Collections.emptyList()).size()>=3)eligible++;}if(eligible<2){Toast.makeText(this,"Select at least three photos for each of two events",Toast.LENGTH_LONG).show();return;}if(batch.isEmpty())retryVjUnclassified();else learnVisualBatch(batch,true);});}
  Set<String> savedEventSampleSelection(String category){
   LinkedHashSet<String> selected=new LinkedHashSet<>();
@@ -501,40 +501,48 @@ public class MainActivity extends Activity {
  }
  // A focused scan searches the whole remaining Unclassified album using the
  // just-taught examples. It does not require multiple event classes to be trained.
+ void chooseVjRescan(){if(busy||preparingPreviews)return;ArrayList<String> choices=new ArrayList<>();for(String c:EventRules.CATEGORIES)if(!EventRules.UNKNOWN.equals(c)&&(!eventTraining.visualReferences.getOrDefault(c,Collections.emptyList()).isEmpty()||!eventTraining.references.getOrDefault(c,Collections.emptyList()).isEmpty()))choices.add(c);if(choices.isEmpty()){showEventTraining();return;}new AlertDialog.Builder(this).setTitle("Find more photos for").setItems(choices.toArray(new String[0]),(d,i)->{String c=choices.get(i);startVjMatchScan(c,Collections.emptyList(),Collections.emptyList(),0,0,0,"",()->showEventCollection(EventRules.UNKNOWN));}).setNegativeButton("Cancel",null).show();}
+ void showVjSuggestions(){ArrayList<String> choices=new ArrayList<>();ArrayList<List<String>> lists=new ArrayList<>();for(String c:EventRules.CATEGORIES){if(EventRules.UNKNOWN.equals(c))continue;ArrayList<String> found=new ArrayList<>();try{org.json.JSONArray a=new org.json.JSONArray(getPreferences(0).getString("vjReview:"+c,"[]"));for(int i=0;i<a.length();i++){String u=a.optString(i);if(photos.contains(u)&&EventRules.UNKNOWN.equals(eventOf(u))&&!confirmedEvents.contains(u))found.add(u);}}catch(Exception ignored){}if(!found.isEmpty()){choices.add(c+" · "+found.size());lists.add(found);}}if(choices.isEmpty()){Toast.makeText(this,"No saved suggestions. Use Find similar photos first.",Toast.LENGTH_LONG).show();return;}new AlertDialog.Builder(this).setTitle("VJ AI suggestions · review first").setItems(choices.toArray(new String[0]),(d,i)->showPhotosNamed(choices.get(i)+" · ranked candidates",lists.get(i),true)).setNegativeButton("Cancel",null).show();}
  void startVjMatchScan(String category,List<float[]> anchors,List<float[]> colors,int learned,int encoded,int failed,String issue,Runnable refreshed){
   if(busy||preparingPreviews)return;
   final ArrayList<String> candidates=new ArrayList<>();for(String u:photos)if(!confirmedEvents.contains(u)&&EventRules.UNKNOWN.equals(eventOf(u)))candidates.add(u);
   busy=true;paused=false;cancelled=false;categorizing=true;startScanService();status.setText("VJ AI · searching for "+category+" matches");
   worker.execute(()->{
-   ArrayList<String> review=new ArrayList<>();int analyzed=0,matched=0,unreadable=0,neuralErrors=0;String failure=null;
+   ArrayList<String> review=new ArrayList<>();ArrayList<Map.Entry<String,Double>> ranked=new ArrayList<>();Set<String> suggested=new HashSet<>();int analyzed=0,matched=0,unreadable=0,neuralErrors=0,neuralChecked=0,readable=0;double bestVisual=-1;String failure=null;
+   List<float[]> visualRefs=new ArrayList<>(anchors),colorRefs=new ArrayList<>(colors);
+   visualRefs.addAll(eventTraining.visualReferences.getOrDefault(category,Collections.emptyList()));colorRefs.addAll(eventTraining.references.getOrDefault(category,Collections.emptyList()));
+   VJTargetMatch.Profile profile=new VJTargetMatch.Profile(category,visualRefs,colorRefs,eventTraining.visualReferences,eventTraining.references);
    EventVisual encoder=null;try{
-    if(!anchors.isEmpty())try{encoder=new EventVisual(this);}catch(Exception|LinkageError e){neuralErrors++;}
+    if(!visualRefs.isEmpty())try{encoder=new EventVisual(this);}catch(Exception|LinkageError e){neuralErrors++;}
     try(EventVisual model=encoder){
      for(String u:candidates){
       while(paused&&!cancelled)Thread.sleep(150);
       if(cancelled)break;Bitmap b=null;try{
        b=readEventInput(u,true);if(b==null)throw new IOException("No image data");
        float[] color=EventTraining.features(b),visual=null;
-       if(model!=null)try{visual=model.features(b);}catch(Exception|LinkageError e){neuralErrors++;}
-       int decision=VJTargetMatch.evaluate(category,visual,color,anchors,colors,eventTraining.visualReferences,eventTraining.references);
-       if(decision==VJTargetMatch.STRONG){events.put(u,category);matched++;}
-       else if(decision==VJTargetMatch.REVIEW)review.add(u);
+       if(model!=null)try{visual=model.features(b);neuralChecked++;}catch(Exception|LinkageError e){neuralErrors++;}
+       VJTargetMatch.Result result=profile.score(visual,color);readable++;bestVisual=Math.max(bestVisual,result.visual);
+       if(result.decision==VJTargetMatch.STRONG){events.put(u,category);matched++;}
+       else if(Double.isFinite(result.rank)){ranked.add(new AbstractMap.SimpleImmutableEntry<>(u,result.rank));if(result.decision==VJTargetMatch.REVIEW)suggested.add(u);}
       }catch(Exception|LinkageError e){unreadable++;}
       finally{if(b!=null&&!b.isRecycled())b.recycle();}
       analyzed++;if(analyzed%25==0)writeState(galleryState());
-      if(analyzed%5==0||analyzed==candidates.size()){String msg="VJ AI · "+category+" · "+analyzed+" / "+candidates.size()+" checked · "+matched+" new matches · "+review.size()+" to review";ScanService.progress(msg,analyzed,candidates.size());runOnUiThread(()->status.setText(msg));}
+      if(analyzed%5==0||analyzed==candidates.size()){String msg="VJ AI · "+category+" · "+analyzed+" / "+candidates.size()+" checked · "+matched+" new matches · "+suggested.size()+" to review";ScanService.progress(msg,analyzed,candidates.size());runOnUiThread(()->status.setText(msg));}
      }
     }
     writeState(galleryState());
    }catch(Exception|LinkageError e){failure=e.getClass().getSimpleName();}
    finally{categorizing=false;paused=false;cancelled=false;}
-   final int checked=analyzed,found=matched,unread=unreadable,errors=neuralErrors;final String problem=failure;
-   String summary="VJ AI: "+found+" additional "+category+" matches · "+checked+" checked";
+   ranked.sort((a,b)->Double.compare(b.getValue(),a.getValue()));for(Map.Entry<String,Double> e:ranked)if(suggested.contains(e.getKey()))review.add(e.getKey());
+   final boolean closestOnly=review.isEmpty()&&!ranked.isEmpty();if(closestOnly)for(int i=0;i<Math.min(30,ranked.size());i++)review.add(ranked.get(i).getKey());
+   getPreferences(0).edit().putString("vjReview:"+category,new org.json.JSONArray(review).toString()).apply();
+   final int checked=analyzed,found=matched,unread=unreadable,errors=neuralErrors,neuralDone=neuralChecked,readDone=readable;final double highest=bestVisual;final String problem=failure;
+   String summary="VJ AI: "+found+" auto "+category+" · "+review.size()+" to review · "+checked+" checked";
    ScanService.finish(summary);
    runOnUiThread(()->{busy=false;refreshed.run();status.setText(summary);
-    String detail="Teaching photos saved: "+learned+" (neural: "+encoded+", colour-only: "+(learned-encoded)+")\\nOther photos checked: "+checked+" / "+candidates.size()+"\\nAdditional photos classified: "+found+"\\nPossible matches to review: "+review.size()+"\\nUnreadable: "+unread+"; neural errors: "+errors+"; training failures: "+failed+(issue.isEmpty()?"":"\\n"+issue)+(problem==null?"":"\\nScan stopped: "+problem);
+    String detail="Teaching photos saved: "+learned+" (neural: "+encoded+", colour-only: "+(learned-encoded)+")\nReference vectors: "+visualRefs.size()+" visual / "+colorRefs.size()+" colour\nOther photos checked: "+checked+" / "+candidates.size()+"; readable: "+readDone+"\nNeural encodings: "+neuralDone+"\nBest visual similarity: "+(highest<0?"unavailable":String.format(Locale.ROOT,"%.3f",highest))+"\nAdditional photos classified: "+found+"\n"+(closestOnly?"Closest unverified candidates: ":"Possible matches to review: ")+review.size()+"\nUnreadable: "+unread+"; neural errors: "+errors+"; training failures: "+failed+(issue.isEmpty()?"":"\n"+issue)+(problem==null?"":"\nScan stopped: "+problem);
     AlertDialog.Builder report=new AlertDialog.Builder(this).setTitle("VJ AI · "+category+" results").setMessage(detail).setPositiveButton("OK",null);
-    if(!review.isEmpty())report.setNeutralButton("Review matches",(d,i)->showPhotosNamed(category+" · suggested matches",review,true));
+    if(!review.isEmpty())report.setNeutralButton("Review matches",(d,i)->showPhotosNamed(category+(closestOnly?" · closest candidates":" · suggested matches"),review,true));
     report.show();
    });
   });
@@ -615,6 +623,7 @@ public class MainActivity extends Activity {
   Runnable enterSelection=()->{selecting[0]=true;exitPhotoSelection=closeSelection;update.run();};
   action(selectionBar,EventRules.UNKNOWN.equals(filter)?"Select to train":"Select",enterSelection,true);
   action(selectionBar,"Select all",()->{selected.addAll(data);enterSelection.run();},true);
+  if(EventRules.UNKNOWN.equals(eventSource)){action(body,"Find similar photos",this::chooseVjRescan,false);action(body,"Review VJ AI suggestions",this::showVjSuggestions,false);}
   selectionIcon(operations,"×","Close selection",closeSelection);operations.addView(selectionCount,new LinearLayout.LayoutParams(0,-2,1));
   selectionIcon(operations,"↗","Share selected originals",()->shareOriginalPhotos(new ArrayList<>(selected)));
   if(EventRules.UNKNOWN.equals(filter))selectionIcon(operations,"AI","Train VJ AI from selection",()->chooseVjTrainingEvent(new ArrayList<>(selected),refresh));
