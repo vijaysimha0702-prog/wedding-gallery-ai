@@ -322,7 +322,10 @@ public class MainActivity extends Activity {
   }});list.setOnItemClickListener((p,v,i,id)->showPhotosNamed("Reference and candidate",Arrays.asList(reference,results.get(i).uri),true));
  }
  String installedVersion(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "Unknown";}}
- void checkUpdates(){new AppUpdater(this).check();}
+ private AppUpdater appUpdater;
+ private AppUpdater updater(){if(appUpdater==null)appUpdater=new AppUpdater(this);return appUpdater;}
+ @Override protected void onResume(){super.onResume();updater().checkAutomatically();}
+ void checkUpdates(){updater().check();}
  void searchPeople(){if(busy)return;EditText e=new EditText(this);e.setHint("Person name");new AlertDialog.Builder(this).setTitle("Search collections").setView(e).setPositiveButton("Search",(d,i)->showPeopleMatching(e.getText().toString().trim())).setNegativeButton("Cancel",null).show();}
  void sectionHeader(LinearLayout parent,String title,Runnable viewAll){LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(4),dp(20),dp(4),dp(10));parent.addView(row);TextView h=label(title,21,FG);h.setTypeface(null,Typeface.BOLD);row.addView(h,new LinearLayout.LayoutParams(0,-2,1));TextView all=label("View all",15,ACCENT);all.setPadding(dp(8),dp(10),dp(8),dp(10));row.addView(all);all.setOnClickListener(v->viewAll.run());}
  LinearLayout horizontalShelf(LinearLayout parent){HorizontalScrollView scroll=new HorizontalScrollView(this);scroll.setHorizontalScrollBarEnabled(false);scroll.setClipToPadding(false);parent.addView(scroll,new LinearLayout.LayoutParams(-1,-2));LinearLayout shelf=new LinearLayout(this);shelf.setPadding(dp(2),0,dp(2),dp(4));scroll.addView(shelf);return shelf;}
