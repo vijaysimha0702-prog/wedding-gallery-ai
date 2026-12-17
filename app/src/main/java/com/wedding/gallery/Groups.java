@@ -11,7 +11,8 @@ public final class Groups {
   public double score(float[] e){double anchor=cosine(e,embedding),best=anchor;for(float[] x:samples)best=Math.max(best,cosine(e,x));return 0.9*best+0.1*anchor;}
  }
  public final List<Person> people=new java.util.concurrent.CopyOnWriteArrayList<>();
- public double threshold=0.43;
+ public static final double SUGGEST_MIN=0.45,AUTO_MIN=0.55;
+ public double threshold=0.40;
  public Person add(float[] e,String photo,String thumb){
   if(cosine(e,e)<0.99)throw new IllegalArgumentException("Invalid face embedding");
   Person best=null,runnerUp=null;double top=-1,second=-1;
@@ -24,17 +25,19 @@ public final class Groups {
  public static boolean named(Person p){return !p.name.matches("Person [0-9]+");}
  public static double similarity(Person a,Person b){double best=a.score(b.embedding);for(float[] e:b.samples)best=Math.max(best,a.score(e));return Math.max(best,b.score(a.embedding));}
  public static boolean suggestible(Person a,Person b){return a!=b&&!(named(a)&&named(b)&&!a.name.equalsIgnoreCase(b.name))&&Collections.disjoint(a.photos,b.photos)&&Collections.disjoint(a.removedPhotos,b.photos)&&Collections.disjoint(b.removedPhotos,a.photos);}
- // Strong matches use mutually compatible collections, a strong anchor match and corroborating sample evidence.
+ // Strong matches: two unnamed collections whose faces closely agree. The score is the
+ // average of the 3 best face-to-face similarities across both collections (anchors and samples),
+ // so one lucky pair cannot merge them and one odd photo cannot block them.
+ public static double affinity(Person a,Person b){
+  List<float[]> fa=new ArrayList<>(a.samples),fb=new ArrayList<>(b.samples);fa.add(0,a.embedding);fb.add(0,b.embedding);
+  double t1=-1,t2=-1,t3=-1;int seen=0;
+  for(float[] x:fa)for(float[] y:fb){double c=cosine(x,y);seen++;if(c>t1){t3=t2;t2=t1;t1=c;}else if(c>t2){t3=t2;t2=c;}else if(c>t3)t3=c;}
+  int n=Math.min(3,seen);
+  return n==0?-1:(n==1?t1:n==2?(t1+t2)/2:(t1+t2+t3)/3);
+ }
  public static boolean automaticCompatible(Person a,Person b){
   if(!suggestible(a,b)||(named(a)&&named(b)))return false;
-  double anchor=cosine(a.embedding,b.embedding);
-  if(anchor>=0.85)return true;
-  if(anchor<0.72)return false;
-  // Require independent sample support in addition to the anchors when available.
-  double aSupport=-1,bSupport=-1;
-  for(float[] e:a.samples)bSupport=Math.max(bSupport,b.score(e));
-  for(float[] e:b.samples)aSupport=Math.max(aSupport,a.score(e));
-  return aSupport>=0.80&&bSupport>=0.80;
+  return affinity(a,b)>=AUTO_MIN;
  }
  public static int consolidateAutomatically(Groups target){
   List<Candidate> clusters=candidates(new ArrayList<>(target.people),true);
@@ -69,7 +72,7 @@ public final class Groups {
      if(!suggestible(p,member)){ok=false;break;}
      if(strongOnly&&!automaticCompatible(p,member)){ok=false;break;}
      double score=similarity(p,member);
-     if(score<0.60){ok=false;break;}
+     if(score<SUGGEST_MIN){ok=false;break;}
      high=high&&(strongOnly||automaticCompatible(p,member));
      min=Math.min(min,score);
      if(strongOnly&&!high){ok=false;break;}
