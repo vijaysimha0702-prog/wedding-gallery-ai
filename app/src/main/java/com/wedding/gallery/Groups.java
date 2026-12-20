@@ -29,9 +29,15 @@ public final class Groups {
  // average of the 3 best face-to-face similarities across both collections (anchors and samples),
  // so one lucky pair cannot merge them and one odd photo cannot block them.
  public static double affinity(Person a,Person b){
-  List<float[]> fa=new ArrayList<>(a.samples),fb=new ArrayList<>(b.samples);fa.add(0,a.embedding);fb.add(0,b.embedding);
+  // Anchor of each group against every face of the other group: at most about 34 comparisons per pair.
   double t1=-1,t2=-1,t3=-1;int seen=0;
-  for(float[] x:fa)for(float[] y:fb){double c=cosine(x,y);seen++;if(c>t1){t3=t2;t2=t1;t1=c;}else if(c>t2){t3=t2;t2=c;}else if(c>t3)t3=c;}
+  for(int pass=0;pass<2;pass++){
+   Person from=pass==0?a:b,to=pass==0?b:a;
+   float[] anchor=to.embedding;
+   double c=cosine(from.embedding,anchor);
+   if(pass==0){seen++;if(c>t1){t3=t2;t2=t1;t1=c;}else if(c>t2){t3=t2;t2=c;}else if(c>t3)t3=c;}
+   for(float[] x:from.samples){c=cosine(x,anchor);seen++;if(c>t1){t3=t2;t2=t1;t1=c;}else if(c>t2){t3=t2;t2=c;}else if(c>t3)t3=c;}
+  }
   int n=Math.min(3,seen);
   return n==0?-1:(n==1?t1:n==2?(t1+t2)/2:(t1+t2+t3)/3);
  }
